@@ -11,7 +11,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent          # the signal-dashboard folder
 
 KEY_NAMES = ["APCA_API_KEY_ID", "APCA_API_SECRET_KEY", "TWELVEDATA_API_KEY",
-             "COINGECKO_API_KEY", "FRED_API_KEY", "FINNHUB_API_KEY", "GITHUB_TOKEN", "DASHBOARD_PASSPHRASE"]
+             "COINGECKO_API_KEY", "FRED_API_KEY", "FINNHUB_API_KEY", "GITHUB_TOKEN", "DASHBOARD_PASSPHRASE",
+             "JOURNAL_TOKEN"]
 
 
 def _read_env_file(path):

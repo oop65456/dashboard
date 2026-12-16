@@ -11,7 +11,8 @@ import re
 import sys
 from datetime import datetime, timedelta, timezone
 
-from sd import config, env, forex, market, sentiment, store, styles
+from sd import backtest, config, direction, env, forex, market, sentiment, store, styles
+from sd.sources import mt5
 from sd.indicators import floats, pct, sma
 from sd.net import FetchError
 
@@ -88,6 +89,49 @@ def apply_news(a, news, names, now):
         if b["confidence"] == "medium":
             b["confidence"] = "low"
         b["confidence_why"] += "; negative news in the last 24h"
+
+
+def apply_backtest(a, rep):
+    """Attach each buy's backtest result. A daily style that did NOT beat simply holding the asset
+    (sd/backtest.py) is capped at low confidence, whatever the market backdrop says."""
+    for b in a["buys"]:
+        if b["timeframe"] != "daily":
+            b["backtest"] = {"passes": False, "text": "not backtested: only 60 days of 15-minute history"}
+            continue
+        bt = backtest.for_style(rep, b["style"], a["group"]) if rep else None
+        b["backtest"] = bt or {"passes": False, "text": "not backtested yet: run backtest.bat"}
+        if bt and not bt["passes"]:
+            if b["confidence"] == "medium":
+                b["confidence"] = "low"
+            b["confidence_why"] += "; backtest: this style has not beaten simply holding"
+
+
+def crypto_trend_filter(symbol, rep, now):
+    """The one rule the backtest liked: hold BTC/ETH/SOL only while BITCOIN's last daily close is above its
+    50-day average; otherwise stay out. Judged on completed daily candles (they close 00:00 UTC = 07:00 Bangkok),
+    exactly as sd/backtest.py tested it. Not for PAXG: gold doesn't follow bitcoin (and it failed there).
+    Separate from your agent's v6 buy rules, which it does not change."""
+    if symbol in GOLD:
+        return None
+    rows = store.read(store.path_for("crypto", "BTC/USD", "1Day"))
+    closes = [float(b["close"]) for b in rows if market.utc_date(b["time"]) < now.date()]
+    if len(closes) < 50:
+        return None
+    last, s50 = closes[-1], sma(closes, 50)
+    out = {"state": "in" if last > s50 else "out", "btc_close": styles.r(last), "btc_sma50": styles.r(s50),
+           "rule": "Hold while bitcoin's daily close is above its 50-day average; sell (or don't buy) while it is below. "
+                   "Check once a day after 07:00 Bangkok.",
+           "note": f"BTC closed {styles.r(last)} vs its 50-day average {styles.r(s50)} "
+                   f"({pct(last, s50):+.1f}%)"}
+    b = ((rep or {}).get("daily", {}).get("benchmarks") or {}).get(symbol)
+    if b:
+        x, y = b["buy_hold"], b["regime_hold"]
+        out["backtest"] = (f"{b.get('from', rep['daily']['from'])[:7]} to {rep['daily']['to'][:7]}: {y['cagr_pct']:+.1f}% a year vs "
+                           f"{x['cagr_pct']:+.1f}% buy-and-hold; worst drop {y['max_drawdown_pct']:.0f}% vs "
+                           f"{x['max_drawdown_pct']:.0f}%; in the market {b['time_in_market_pct']:.0f}% of days. "
+                           "Only 3 coins and ~6 years tested, and the result depends on the 50-day length: "
+                           "a risk-control rule, not a profit promise.")
+    return out
 
 
 def build_asset(group, symbol, now, session, days, regime_ok):
@@ -190,14 +234,34 @@ def build_forex(cfg, now, news, names):
     fx = cfg["forex"]
     today = now.date()
     assets = []
+    blob = direction.load()               # the trained 4-hour direction models (None if not trained yet)
+    bt_rep = backtest.load_report()       # Phase 8 results (None if backtest.py hasn't run)
+    specs = mt5.load_specs()              # contract details read from MetaTrader 5 (JP225)
     for pair in fx["pairs"]:
         sym = pair["symbol"]
-        a = {"symbol": sym, "xm": pair["xm"], "kind": pair.get("kind", "forex"), "setups": [], "flags": [],
-             "signal": "none", "pip": forex.pip_size(sym)}
+        from_mt5 = pair.get("source") == "mt5"
+        spec = specs.get(sym, {})
+        if spec.get("digits") is not None:
+            forex.DIGITS_OVERRIDE[sym] = spec["digits"]
+        a = {"symbol": sym, "xm": spec.get("mt5_symbol") or pair["xm"], "kind": pair.get("kind", "forex"),
+             "setups": [], "flags": [], "signal": "none", "pip": forex.pip_size(sym)}
+        if pair.get("kind") == "index":
+            from_spec = bool(spec.get("contract_size"))
+            a.update(quote=pair.get("quote", "USD"),
+                     contract_size=spec.get("contract_size") or pair.get("contract_size"),
+                     contract_from="MT5" if from_spec else "config.json",
+                     spread=spec.get("spread_price") or pair.get("spread"),
+                     source="MetaTrader 5" if from_mt5 else
+                            f"Yahoo Finance {pair.get('yahoo')} (CME Nikkei futures)" if pair.get("source") == "yahoo"
+                            else "Twelve Data")
+            if pair.get("source") == "yahoo":
+                a["flags"].append(f"prices are Nikkei futures ({pair.get('yahoo')}), not XM's own: XM's {pair['xm']} "
+                                  "can differ by a few hundred points, so use the stop/target distances from XM's price")
         daily = store.read(store.path_for("forex", sym, "1Day"))
         h1 = store.read(store.path_for("forex", sym, "1h"))
         if not daily:
-            a["flags"].append("no data yet: run collect.py")
+            a["flags"].append("no data yet: open the XM MetaTrader 5 terminal, then run collect.py" if from_mt5
+                              else "no data yet: run collect.py")
             assets.append(a)
             continue
         completed = [b for b in daily if market.utc_date(b["time"]) < today]
@@ -216,10 +280,19 @@ def build_forex(cfg, now, news, names):
                  indicators={k: (forex.rnd(sym, v) if k in ("price", "prev_close", "sma5", "sma20", "sma50", "high20", "low20")
                                  else v) for k, v in ind.items()})
         a["setups"] = forex.setups(ind, sym)
+        for st in a["setups"]:
+            st["backtest"] = (backtest.for_setup(bt_rep, st["direction"], st["style"], sym) if bt_rep else None) \
+                or {"passes": False, "text": "not backtested yet: run backtest.bat"}
+        try:
+            a["direction"] = (direction.predict_now(sym, blob, now) if pair.get("kind") != "index" else
+                              {"status": "n/a", "note": "the 4-hour model covers currencies and gold only"})
+        except Exception as e:            # the direction model must never break the rest of the dashboard
+            a["direction"] = {"status": "error", "note": env.scrub(e)[:200]}
         dirs = {x["direction"] for x in a["setups"]}
         a["signal"] = "long" if dirs == {"long"} else "short" if dirs == {"short"} else "mixed" if dirs else "none"
         if (now - ts(a["price_time"])).total_seconds() / 60 > 150:
-            a["flags"].append("price is more than 2.5 h old: run collect.py")
+            a["flags"].append("price is more than 2.5 h old: " + ("is the XM MT5 terminal open?" if from_mt5
+                                                                      else "run collect.py"))
         if news:
             a["news"] = news.get("forex", {}).get(sym, [])[:3]
         assets.append(a)
@@ -233,6 +306,7 @@ def build_forex(cfg, now, news, names):
                             "trend": "up" if p > s20 > s50 else "down" if p < s20 < s50 else "mixed"})
     contract = {k: v for k, v in fx["contract"].items()}
     return {"market": forex.market_status(now), "assets": assets, "context": context, "contract": contract,
+            "direction": direction.summary(blob),
             "dollar_news": (news or {}).get("forex", {}).get("USD", [])[:5],
             "stop_atr": forex.STOP_ATR, "target_r": forex.TARGET_R}
 
@@ -273,8 +347,14 @@ def run():
 
     news = load_news()
     names = {k: v for k, v in cfg.get("names", {}).items() if not k.startswith("_")}
+    rep = backtest.load_report()
     for a in assets:
+        apply_backtest(a, rep)
         apply_news(a, news, names, now)
+        if a["group"] == "crypto":
+            tf = crypto_trend_filter(a["symbol"], rep, now)
+            if tf:
+                a["trend_filter"] = tf
     news_note = "no news yet: run news.py"
     if news:
         age_h = (now - ts(news["fetched_at"])).total_seconds() / 3600
@@ -373,8 +453,10 @@ def table(d):
     print(f"\nForex & gold for XM ({'open' if fx['market']['open'] else 'closed'}; sessions: {', '.join(fx['market']['sessions']) or '-'}):")
     for a in fx["assets"]:
         sets = "; ".join(f"{x['direction']} {x['style']} SL {x['stop_price']} TP {x['target_price']}" for x in a["setups"])
+        dr = a.get("direction") or {}
+        p4 = f"4h up {dr['p_up'] * 100:.0f}% ({dr['confidence']})" if dr.get("status") == "ok" else dr.get("note", "")
         print(f"  {a['symbol']:<9}{a.get('price', '-'):>12}  {a.get('change_pct', 0):+.2f}%  ATR {a.get('atr_pct', '-')}%  "
-              f"{a['signal']:<6} {sets} {'! ' + '; '.join(a['flags']) if a['flags'] else ''}")
+              f"{a['signal']:<6} {p4:<18} {sets} {'! ' + '; '.join(a['flags']) if a['flags'] else ''}")
     for c in fx["context"]:
         print(f"  {c['symbol']:<9}{c['price']:>12}  {c['change_1d_pct']:+.2f}%  (context only, trend {c['trend']})")
     print("\nContext (view only):")
@@ -389,6 +471,12 @@ def update():
     d = run()
     store.write_text(OUT, json.dumps(d, indent=2))
     export_charts(config.load())
+    try:                                   # your trade journal: close trades whose stop/target was reached
+        from sd import journal
+        if journal.remote_settings() or journal.FILE.is_file():
+            journal.auto_check()
+    except Exception:
+        pass                               # the journal must never break the signals
     return d
 
 

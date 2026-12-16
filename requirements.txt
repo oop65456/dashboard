@@ -1,5 +1,7 @@
 requests>=2.31
 pandas>=2.0
+scikit-learn>=1.4
 tzdata>=2024.1
 vaderSentiment>=3.3.2
 cryptography>=42
+MetaTrader5>=5.0.5640; sys_platform == "win32"

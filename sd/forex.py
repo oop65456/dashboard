@@ -44,8 +44,15 @@ def atr(bars, n=14):
     return sum(trs) / n
 
 
+DIGITS_OVERRIDE = {}       # symbol -> decimals, filled from MetaTrader 5's own contract details (JP225)
+
+
 def digits(symbol):
-    """Decimals XM-style quotes use: gold 2, JPY pairs 3, other pairs 5."""
+    """Decimals XM-style quotes use: gold 2, JPY pairs 3, other pairs 5, indices 2 (or what MT5 says)."""
+    if symbol in DIGITS_OVERRIDE:
+        return DIGITS_OVERRIDE[symbol]
+    if "/" not in symbol:
+        return 2
     return 2 if symbol.startswith("XAU") else 3 if "JPY" in symbol else 5
 
 
@@ -55,7 +62,7 @@ def rnd(symbol, x):
 
 def pip_size(symbol):
     """Price step called a 'pip': 0.01 for JPY pairs, 0.0001 for others. Gold is shown in dollars."""
-    if symbol.startswith("XAU"):
+    if symbol.startswith("XAU") or "/" not in symbol:     # gold and indices are shown in price points
         return None
     return 0.01 if "JPY" in symbol else 0.0001
 

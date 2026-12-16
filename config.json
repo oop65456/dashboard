@@ -190,6 +190,16 @@
         "symbol": "XAU/USD",
         "xm": "GOLD",
         "kind": "gold"
+      },
+      {
+        "symbol": "JP225",
+        "xm": "JP225Cash",
+        "kind": "index",
+        "source": "yahoo",
+        "yahoo": "NKD=F",
+        "quote": "JPY",
+        "contract_size": null,
+        "spread": 12
       }
     ],
     "context_only": [
@@ -209,6 +219,7 @@
     "refresh_minutes": {
       "1day": 120,
       "1h": 30
-    }
+    },
+    "_note_sources": "Pairs with \"source\": \"yahoo\" are read from Yahoo Finance (ticker in \"yahoo\"; free, no key), \"source\": \"mt5\" from an XM MetaTrader 5 terminal on this PC; all others from Twelve Data. JP225 uses NKD=F (CME Nikkei 225 futures, in index points): its levels can differ from XM's JP225Cash by a few hundred points, so apply the stop/target DISTANCES to XM's price. contract_size: units of the index per 1.00 lot of JP225Cash, from 'Specification' in the XM app (needed for the lot size). spread: XM's typical JP225Cash spread in index points (12 is an estimate from a third-party list; used by the backtest). If MT5 is connected, its contract size and spread are used instead."
   }
 }

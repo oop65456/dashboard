@@ -81,10 +81,13 @@ jobs:
           FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
           DASHBOARD_PASSPHRASE: ${{ secrets.DASHBOARD_PASSPHRASE }}
+          JOURNAL_REPO: ${{ secrets.JOURNAL_REPO }}       # optional: lets the cloud close journal trades at
+          JOURNAL_TOKEN: ${{ secrets.JOURNAL_TOKEN }}     # their stop/target while the PC is off
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           python collect.py
           python news.py > /dev/null
+          python backtest.py --if-old > /dev/null
           python signals.py > /dev/null
           python publish.py --source actions
 

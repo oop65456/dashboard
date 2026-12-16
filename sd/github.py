@@ -16,6 +16,10 @@ class GitHubError(Exception):
     pass
 
 
+class Conflict(GitHubError):
+    """The file changed on GitHub since it was read (e.g. the phone saved a trade meanwhile)."""
+
+
 class Repo:
     def __init__(self, token, full_name):
         self.full = full_name
@@ -48,6 +52,29 @@ class Repo:
         """An empty repository can't take blobs yet: create a first README (on the default branch)."""
         self._call("PUT", "/contents/README.md", json={
             "message": "Initial commit", "content": base64.b64encode(b"# signal-dashboard\n").decode()})
+
+    def get_file(self, path):
+        """(bytes, sha) of one file on the default branch, or (None, None) if it doesn't exist."""
+        r = self.s.get(f"{API}/repos/{self.full}/contents/{path}", timeout=60)
+        if r.status_code == 404:
+            return None, None
+        if r.status_code != 200:
+            raise GitHubError(env.scrub(f"GitHub get {path}: HTTP {r.status_code} {r.text[:300]}"))
+        d = r.json()
+        return base64.b64decode(d.get("content") or ""), d["sha"]
+
+    def put_file(self, path, content, message, sha=None):
+        """Create/replace one file. `sha` must be the version you read (None for a new file).
+        Raises Conflict if someone else changed it in between: read again and retry."""
+        body = {"message": message, "content": base64.b64encode(content).decode()}
+        if sha:
+            body["sha"] = sha
+        r = self.s.put(f"{API}/repos/{self.full}/contents/{path}", json=body, timeout=60)
+        if r.status_code in (409, 422) and ("sha" in r.text or r.status_code == 409):
+            raise Conflict(path)
+        if r.status_code not in (200, 201):
+            raise GitHubError(env.scrub(f"GitHub put {path}: HTTP {r.status_code} {r.text[:300]}"))
+        return r.json()["content"]["sha"]
 
     def put_files(self, branch, files, message, orphan=False):
         """Upload {path: bytes} to `branch` in one commit.

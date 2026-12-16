@@ -9,13 +9,14 @@ Two loops run side by side, so a slow source never holds up a fast one:
                         crypto, then signals.json + charts.
   SLOW (own timers):    Binance crypto volume every 5 min, news + events every 15 min,
                         forex (hourly candles every 30 min, daily every 2 h: inside Twelve Data's
-                        free 800 requests/day), macro every 6 h.
+                        free 800 requests/day), macro every 6 h, direction model retrained weekly.
 Stop it: run stop_scanner.bat (it rewrites data/STOP; the scanner notices within a few seconds).
 Only one scanner can run at a time (the second one just opens the dashboard and exits).
 Read-only: nothing here can place an order.
 """
 import functools
 import http.server
+import json
 import sys
 import threading
 import time
@@ -44,6 +45,8 @@ SLOW_JOBS = [                        # (name, seconds between runs)
     ("forex", 5 * 60),               # forex checks often but only downloads what is due (30 min / 2 h)
     ("macro", 60 * 60),              # macro checks hourly but only downloads every 6 h
     ("publish", 15 * 60),            # encrypted copy to GitHub Pages for your phone (if set up)
+    ("direction", 60 * 60),          # checks hourly, retrains the 4-hour direction model once a week (~15 s)
+    ("backtest", 60 * 60),           # checks hourly, re-runs the Phase 8 backtest once a week (~10 s)
 ]
 STOCK_SESSIONS = {"pre-market", "regular", "after-hours"}   # when the free IEX feed has new bars
 
@@ -154,6 +157,23 @@ def slow_loop():
                 msg, secs = safely("publish", lambda: publish.publish("pc"))
                 if msg and not msg.startswith("not configured"):
                     log(f"slow: {msg} ({secs:.0f}s)")
+                continue
+            if name == "direction":
+                from sd import direction
+                if direction.needs_training():
+                    report, secs = safely("direction", lambda: direction.train(progress=lambda m: None))
+                    if report:
+                        store.write_text(direction.REPORT_FILE, json.dumps(report, indent=1))
+                    log(f"slow: direction model retrained ({secs:.0f}s)" if not direction.needs_training()
+                        else "slow: direction model NOT trained (see the error above)")
+                continue
+            if name == "backtest":
+                from sd import backtest
+                if backtest.needs_run():
+                    report, secs = safely("backtest", backtest.run)
+                    if report:
+                        backtest.save(report)
+                        log(f"slow: backtest re-run ({secs:.0f}s)")
                 continue
             if name == "news":
                 data, secs = safely("news", lambda: news.main(quiet=True))
