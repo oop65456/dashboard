@@ -42,6 +42,11 @@ CURRENCY_WORDS = {
     "NZD": ["New Zealand dollar", "kiwi", "RBNZ"],
     "XAU": ["gold", "bullion"],
 }
+# Indices: words that show a headline is about that market.
+INDEX_WORDS = {
+    "JP225": ["Nikkei", "Topix", "Japanese stocks", "Japanese shares", "Tokyo stocks", "Tokyo shares",
+              "BOJ", "Bank of Japan"],
+}
 
 
 def word_re(words):
@@ -128,8 +133,16 @@ def main(quiet=False):
             pool.append({k: i[k] for k in ("time", "headline", "url", "source", "sentiment", "label")})
     forex_news = {"USD": [i for i in pool if word_re(CURRENCY_WORDS["USD"]).search(i["headline"])][:PER_SYMBOL]}
     for pair in cfg["forex"]["pairs"]:
-        cur = [c for c in pair["symbol"].split("/") if c != "USD"][0]
-        forex_news[pair["symbol"]] = [i for i in pool if word_re(CURRENCY_WORDS[cur]).search(i["headline"])][:PER_SYMBOL]
+        sym = pair["symbol"]
+        if sym in INDEX_WORDS:                 # indices (JP225): no "/" in the symbol
+            words = INDEX_WORDS[sym]
+        else:
+            cur = [c for c in sym.split("/") if c != "USD"][0]
+            words = CURRENCY_WORDS.get(cur)
+        if not words:                          # unknown symbol: no headlines, but never crash the scan
+            forex_news[sym] = []
+            continue
+        forex_news[sym] = [i for i in pool if word_re(words).search(i["headline"])][:PER_SYMBOL]
 
     ev = events(cfg, now)
     data = {"fetched_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "problems": problems,
