@@ -485,19 +485,25 @@ function sizeBox(a, st) {
   return `<div class="size">Size <b>${num(z.lots, 2)} lot</b> (${a.kind === "gold" ? num(z.lots * z.units, 2) + " oz" : a.kind === "index" ? num(z.lots * z.units, 2) + " × index, contract size from " + (a.contract_from || "MT5") : num(z.lots * z.units, 0) + " " + a.symbol.split("/")[0]})<br>
     Lose ≈ $${num(z.risk, 2)} at the stop · win ≈ $${num(z.reward, 2)} at the target · margin ≈ $${num(z.margin, 2)} at 1:${z.c.lev}</div>`;
 }
+/* A distance in the units a trader uses: pips for currencies, points for an index, dollars for gold. */
+function fxDist(a, v) {
+  if (v == null) return "–";
+  return a.pip ? `${num(v / a.pip, 0)} pips` : a.kind === "index" ? `${num(v, 0)} pts` : `$${num(v, 2)}`;
+}
 function fxCard(a) {
   const open = OPEN.has(a.symbol);
   const chg = a.change_pct == null ? "" : `<span class="chg ${a.change_pct >= 0 ? "up" : "down"}">${a.change_pct >= 0 ? "+" : ""}${num(a.change_pct, 2)}%</span>`;
   const tags = a.setups.map(x => `<span class="tag ${x.direction}">${x.direction} · ${esc(x.style)} · ${x.confidence}</span>`);
   a.flags.forEach(f => tags.push(`<span class="tag warn">${esc(f)}</span>`));
   const n = (a.news || [])[0];
-  const atr = a.atr == null ? "" : a.pip ? `${num(a.atr / a.pip, 0)} pips` : `$${num(a.atr, 2)}`;
+  const rng = a.range != null ? `expected range ≈ ${fxDist(a, a.range)}/day (${a.range_pct}%)`
+    : a.atr != null ? `daily range ≈ ${fxDist(a, a.atr)} (${a.atr_pct ?? "–"}%)` : "";
   return `<article class="card${open ? " open" : ""}" data-sym="${esc(a.symbol)}">
     <button class="head" aria-expanded="${open}">
       <div class="row"><div><span class="ticker">${esc(a.symbol)}</span><span class="kind">XM: ${esc(a.xm)}</span></div>
         <span class="badge ${a.signal}">${a.signal === "none" ? "NO SETUP" : a.signal.toUpperCase()}</span></div>
       <div class="row"><div class="price">${fxNum(a, a.price)}${chg}</div>
-        <span class="sess">daily range ≈ ${atr} (${a.atr_pct ?? "–"}%)</span></div>
+        <span class="sess">${rng}</span></div>
       ${tags.length ? `<div class="tags">${tags.join("")}</div>` : ""}
       ${dirLine(a.direction)}
       ${n ? `<div class="hl">${sentDot(n.label)}<span class="clip">${esc(n.headline)}</span></div>` : ""}
@@ -547,7 +553,7 @@ function fxDetail(a) {
       <h3>${st.direction === "long" ? "LONG (buy)" : "SHORT (sell)"} · ${esc(st.style)} · confidence ${st.confidence}</h3>
       ${sizeBox(a, st)}<dl>
       <dt>Entry ≈</dt><dd>${fxNum(a, st.entry)} (current price; check XM's live quote and spread)</dd>
-      <dt>Stop-loss</dt><dd>${fxNum(a, st.stop_price)}${st.stop_pips ? ` (${num(st.stop_pips, 1)} pips)` : ""} · ${f.stop_atr} × daily range</dd>
+      <dt>Stop-loss</dt><dd>${fxNum(a, st.stop_price)}${st.stop_pips ? ` (${num(st.stop_pips, 1)} pips)` : ""} · ${f.stop_atr} × ${st.stop_basis === "expected range" ? "expected daily range (next 5 days)" : "daily range (ATR, the range model isn't available)"}</dd>
       <dt>Take-profit</dt><dd>${fxNum(a, st.target_price)} (${st.reward_risk}× the stop distance)</dd>
       <dt>Why</dt><dd>${esc(st.reason)}</dd>
       <dt>Main risk</dt><dd>${esc(st.risk)}</dd>
@@ -556,8 +562,12 @@ function fxDetail(a) {
       ${st.backtest ? `<dt>Backtest</dt><dd>${esc(st.backtest.text)}</dd>` : ""}</dl>${logBtn(a, "fx", si)}</div>`).join("");
   const none = a.setups.length ? "" : `<div class="box"><h3>No setup right now</h3>None of the trend, momentum or dip rules fires in either direction. Waiting is a position too.</div>`;
   const ind = `<div class="ind">
-      <div><span>SMA20</span>${fxNum(a, i.sma20)}</div><div><span>SMA50</span>${fxNum(a, i.sma50)}</div><div><span>Daily range (ATR)</span>${a.pip ? num(a.atr / a.pip, 0) + " pips" : "$" + num(a.atr, 2)}</div>
-      <div><span>20-day high</span>${fxNum(a, i.high20)}</div><div><span>20-day low</span>${fxNum(a, i.low20)}</div><div><span>Prev close</span>${fxNum(a, i.prev_close)}</div></div>`;
+      <div><span>SMA20</span>${fxNum(a, i.sma20)}</div><div><span>SMA50</span>${fxNum(a, i.sma50)}</div><div><span>Expected range / day (next 5 days)</span>${fxDist(a, a.range)}</div>
+      <div><span>20-day high</span>${fxNum(a, i.high20)}</div><div><span>20-day low</span>${fxNum(a, i.low20)}</div><div><span>Prev close</span>${fxNum(a, i.prev_close)}</div>
+      <div><span>Past 14-day range (ATR)</span>${fxDist(a, a.atr)}</div></div>
+      <div class="src" style="margin-top:6px">Stops and targets are sized from the <b>expected</b> range: a forecast of the next 5 trading days
+      from recent ranges and the US calendar (CPI, jobs report, Fed decision)${a.range_event ? `; next big US event ${bkk(a.range_event)} is already allowed for` : ""}.
+      It says how far price may move, never which way.</div>`;
   const news = (a.news || []).length ? `<div class="news" style="margin-top:10px"><ul>${a.news.map(n => `<li>${sentDot(n.label)}<div>
       <a href="${esc(url(n.url))}" target="_blank" rel="noopener">${esc(n.headline)}</a><div class="src">${esc(n.source)} · ${ago(n.time)}</div></div></li>`).join("")}</ul></div>` : "";
   const mode = MODE[a.symbol] || "daily";

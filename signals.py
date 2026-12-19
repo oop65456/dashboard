@@ -11,7 +11,7 @@ import re
 import sys
 from datetime import datetime, timedelta, timezone
 
-from sd import backtest, config, direction, env, forex, market, sentiment, store, styles
+from sd import backtest, config, direction, env, forex, market, rangemodel, sentiment, store, styles
 from sd.sources import mt5
 from sd.indicators import floats, pct, sma
 from sd.net import FetchError
@@ -129,7 +129,9 @@ def crypto_trend_filter(symbol, rep, now):
         out["backtest"] = (f"{b.get('from', rep['daily']['from'])[:7]} to {rep['daily']['to'][:7]}: {y['cagr_pct']:+.1f}% a year vs "
                            f"{x['cagr_pct']:+.1f}% buy-and-hold; worst drop {y['max_drawdown_pct']:.0f}% vs "
                            f"{x['max_drawdown_pct']:.0f}%; in the market {b['time_in_market_pct']:.0f}% of days. "
-                           "Only 3 coins and ~6 years tested, and the result depends on the 50-day length: "
+                           "Re-checked on 2015-2020, years it was never tuned on: still a smaller worst drop "
+                           "(BTC -60% vs -83%, ETH -57% vs -86%) and better risk-adjusted returns, and any average "
+                           "from 40 to 150 days worked, so 50 isn't a lucky pick. It lags in strong bull runs: "
                            "a risk-control rule, not a profit promise.")
     return out
 
@@ -237,6 +239,8 @@ def build_forex(cfg, now, news, names):
     blob = direction.load()               # the trained 4-hour direction models (None if not trained yet)
     bt_rep = backtest.load_report()       # Phase 8 results (None if backtest.py hasn't run)
     specs = mt5.load_specs()              # contract details read from MetaTrader 5 (JP225)
+    rmodel = rangemodel.load_or_train(cfg)  # expected daily range for stops/targets (None -> ATR fallback)
+    events = rangemodel.event_times(cfg)
     for pair in fx["pairs"]:
         sym = pair["symbol"]
         from_mt5 = pair.get("source") == "mt5"
@@ -264,7 +268,10 @@ def build_forex(cfg, now, news, names):
                               else "no data yet: run collect.py")
             assets.append(a)
             continue
-        completed = [b for b in daily if market.utc_date(b["time"]) < today]
+        completed = forex.weekdays([b for b in daily if market.utc_date(b["time"]) < today])
+        if pair.get("kind") != "index":        # Twelve Data's weekend scraps: XM is closed then
+            daily = forex.weekdays(daily)
+            h1 = [b for b in h1[-200:] if forex.is_open_hour(b["time"])]
         if h1 and ts(h1[-1]["time"]) >= ts(daily[-1]["time"]):
             price, t = float(h1[-1]["close"]), ts(h1[-1]["time"]) + timedelta(hours=1)
         else:
@@ -275,6 +282,14 @@ def build_forex(cfg, now, news, names):
             a["flags"].append(ind["error"])
             assets.append(a)
             continue
+        try:
+            rng = rangemodel.forecast(rmodel, completed, events)
+        except Exception:                 # the range model must never break the rest of the dashboard
+            rng = None
+        ind["stop_basis"] = rng
+        a["range"] = rng
+        a["range_pct"] = round(rng / price * 100, 2) if rng else None
+        a["range_event"] = rangemodel.event_note(completed, events)
         a.update(price=forex.rnd(sym, ind["price"]), change_pct=ind["change_pct"], atr=ind["atr"], atr_pct=ind["atr_pct"],
                  digits=forex.digits(sym),
                  indicators={k: (forex.rnd(sym, v) if k in ("price", "prev_close", "sma5", "sma20", "sma50", "high20", "low20")
@@ -290,7 +305,7 @@ def build_forex(cfg, now, news, names):
             a["direction"] = {"status": "error", "note": env.scrub(e)[:200]}
         dirs = {x["direction"] for x in a["setups"]}
         a["signal"] = "long" if dirs == {"long"} else "short" if dirs == {"short"} else "mixed" if dirs else "none"
-        if (now - ts(a["price_time"])).total_seconds() / 60 > 150:
+        if forex.market_status(now)["open"] and (now - ts(a["price_time"])).total_seconds() / 60 > 150:
             a["flags"].append("price is more than 2.5 h old: " + ("is the XM MT5 terminal open?" if from_mt5
                                                                       else "run collect.py"))
         if news:
@@ -308,7 +323,9 @@ def build_forex(cfg, now, news, names):
     return {"market": forex.market_status(now), "assets": assets, "context": context, "contract": contract,
             "direction": direction.summary(blob),
             "dollar_news": (news or {}).get("forex", {}).get("USD", [])[:5],
-            "stop_atr": forex.STOP_ATR, "target_r": forex.TARGET_R}
+            "stop_atr": forex.STOP_ATR, "target_r": forex.TARGET_R,
+            "range_model": ({"trained_at": rmodel["trained_at"], "rows": rmodel["rows"], "horizon_days": rmodel["horizon_days"]}
+                            if rmodel else None)}
 
 
 def context_macro(cfg):

@@ -86,8 +86,10 @@ minutes (about 500 of the 800 free requests a day).
 
 - **Setups** (`sd/forex.py`): your three styles adapted to forex, LONG and SHORT, with thresholds in
   ATR (the pair's average daily range). Always low confidence until the backtest (Phase 8).
-- **Fixed stop-loss** 1.5 x ATR and **take-profit** 2x that distance: enter both as SL/TP in XM
-  (MetaTrader trailing stops only work while your terminal is running).
+- **Fixed stop-loss** 1.5 x the **expected daily range** and **take-profit** 2x that distance: enter both as
+  SL/TP in XM (MetaTrader trailing stops only work while your terminal is running). See "Expected range" below.
+- **Weekend candles dropped**: Twelve Data also prints candles on Saturdays/Sundays while XM is closed. They are
+  left out of the averages, ATR and setups (and the weekend price), so the numbers match XM's charts.
 - **Lot-size calculator**: enter your XM balance (USD), risk per trade, account type and leverage.
   Kept only in your browser. Lots are rounded DOWN so hitting the stop loses about your chosen risk;
   if even 0.01 lot is too big it says so. Contract sizes: XM Micro 1,000 / Standard 100,000 units per
@@ -142,6 +144,24 @@ latest finished hourly candle. Code in `sd/direction.py`; train and test with **
 Confidence is **low** unless a model passes every test above and all three models agree; it is never high.
 First result (Dec 2026, 19 test months): no model passed. Best was 50.7% right vs 50.6% for "always the usual
 direction", and simulated trades lost about 0.13 ATR each after the spread. Treat the number as a weak hint.
+Later experiments (Dec 2026) with 12- and 24-hour horizons, 20/50-day and multi-week inputs, and macro inputs
+(rate differentials, yields, VIX, oil, dollar index, CPI/jobs/Fed calendar), also on daily candles 2022-2026:
+none passed. Forex direction isn't predictable from this free data at these horizons.
+
+## Expected range (stops and targets, forex & gold & JP225)
+
+Code in `sd/rangemodel.py`. Each card shows **"expected range ≈ X pips/day"**: a forecast of the average daily
+range over the **next 5 trading days**, and the stop (1.5x) and target (2x the stop) are sized from it.
+Inputs: the last 1, 5, 22 and 66 days of daily ranges, Monday/Friday, and whether a US CPI release, jobs report
+or Fed decision falls in the next day or the next 5 days (dates from FRED, saved in `data\models\event_dates.json`;
+Fed days from `config.json`). One regression for all pairs, refitted weekly by the scanner/cloud when
+`signals.py` runs (`data\models\range_model.json`). If it can't be fitted, the cards fall back to ATR(14).
+
+Why: ATR(14) reacts late. In an honest test (2022-2026, refitted monthly on past data only) a 1.5 x ATR stop was hit
+within 5 days 37% of the time after calm spells but 25% after wild ones, and more often in CPI/jobs/Fed weeks.
+With the expected range it was 28-30% in every kind of market. Typical forecast error 15.8% vs 17.7% for ATR,
+better in every year. It says how FAR price may move, never which WAY: the backtest's average R per setup did
+not change beyond luck when the stops switched over.
 
 ## My trade journal
 
@@ -204,8 +224,11 @@ scanner re-run it once a week. Code and method: `sd/backtest.py`.
 
 - **Crypto trend filter** (BTC, ETH, SOL cards: tag "BTC 50-day filter: IN/OUT"): hold only while bitcoin's
   last daily close is above its 50-day average. The one rule that beat holding in the test (BTC +18.7% vs -1.7%
-  a year, ETH +31% vs -1%, SOL +4.5% vs -40%, with smaller worst drops), but only 3 coins and ~6 years, and other
-  average lengths did worse: treat it as risk control. It is shown next to the v6 rules and does not change them.
+  a year, ETH +31% vs -1%, SOL +4.5% vs -40%, with smaller worst drops). Re-checked (Dec 2026) on Yahoo history
+  2015-2020, years it was never tuned on: BTC risk-adjusted return (Sharpe) 1.76 vs 1.54 and worst drop -60% vs
+  -83%; ETH 1.16 vs 0.55 and -57% vs -86%. Any average from 40 to 150 days beat holding, so 50 isn't a lucky pick;
+  a one-day delay barely matters. It lags in strong bull years (2017, 2023-24) and pays off in crashes (2018, 2022,
+  2025-26): treat it as risk control. It is shown next to the v6 rules and does not change them.
 
 First result (Dec 2026, 2021-26): **no style passes.** Trend buys did worse than holding (stocks -0.24%,
 crypto -1.12% per trade); momentum on stocks was slightly better (+0.14%) but within luck. No forex setup
@@ -288,7 +311,8 @@ To update from your phone at any time: Actions > scan > Run workflow.
 | `news.py` | Collects headlines + upcoming events into `data/news.json` |
 | `sd/sentiment.py` | Headline sentiment and the finance word list |
 | `sd/styles.py` | The trading-style rules, confidence, risks |
-| `sd/forex.py` | Forex/gold setups (long/short, ATR), market hours, lot-size math |
+| `sd/forex.py` | Forex/gold setups (long/short, ATR), weekend-candle filter, market hours, lot-size math |
+| `sd/rangemodel.py` | Expected daily range (next 5 days) that sizes forex/gold/JP225 stops and targets |
 | `sd/market.py` | Open-now session (from Alpaca's calendar) and time zones |
 | `serve.py` | Local web server for `public/` on port 8000 (also used by the scanner); also serves your trade journal at /api/journal (`sd/journal.py`) |
 | `run_scanner.py` | The automatic scanner (Phase 6); also publishes every 15 min |

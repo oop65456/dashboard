@@ -13,7 +13,9 @@ How a trade is simulated (stocks and crypto, long only):
 The yardstick is HOLDING: a style only adds value if its trades beat buy-and-hold over the same
 number of days ("vs hold"). Positive trade returns alone mean nothing in a rising market.
 
-Forex/gold: entry next open, fixed SL 1.5 ATR / TP 2x that, 20-day time-out, cost = spread.
+Forex/gold: entry next open, fixed SL 1.5x the expected daily range / TP 2x that, 20-day time-out,
+cost = spread. The expected range (sd/rangemodel.py) is refitted each year on EARLIER years only;
+the first year, before there is enough history, falls back to ATR(14). Weekend candles are dropped.
 Results are in R (1R = the stop distance), also with the pair's drift removed so a strong trend
 in one direction (e.g. gold 2024-26) doesn't make every long look clever.
 
@@ -26,7 +28,7 @@ import math
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 
-from . import config, forex, store, styles
+from . import config, forex, rangemodel, store, styles
 from .indicators import sma
 
 COST = {"stocks": 0.0005, "crypto": 0.0025}
@@ -243,13 +245,20 @@ def run_forex(cfg=None):
     specs = load_specs()
     cfg = cfg or config.load()
     res, bysym = defaultdict(list), defaultdict(list)
+    series = {p["symbol"]: forex.weekdays(bars("forex", p["symbol"])) for p in cfg["forex"]["pairs"]}
+    events = rangemodel.event_times(cfg)
+    tables = {s_: rangemodel.series(b_, events) for s_, b_ in series.items() if len(b_) > 100}
+    first = min((f["day"][0] for f in tables.values()), default=date.today())
+    expected = rangemodel.walk_forward(tables, first.year + 1)
+    basis_used = defaultdict(int)
     for p in cfg["forex"]["pairs"]:
         sym = p["symbol"]
         is_index = p.get("kind") == "index"
         spread = SPREAD.get(sym) or specs.get(sym, {}).get("spread_price") or p.get("spread") or 0
-        b = bars("forex", sym)
+        b = series[sym]
         if len(b) < 160:
             continue
+        fc = expected.get(sym)
         c = [x["close"] for x in b]
         drift = (c[-1] - c[60]) / (len(c) - 61)               # average price change per bar
         busy = defaultdict(int)
@@ -257,12 +266,15 @@ def run_forex(cfg=None):
             ind = forex.indicators(b[:i], c[i])
             if "error" in ind or not ind["atr"]:
                 continue
+            x = fc[i - 1] if fc is not None else float("nan")    # forecast from candles up to i-1, like the live card
+            ind["stop_basis"] = float(x) if x == x else None
             for s in forex.setups(ind, sym):
                 key = (s["direction"], s["style"])
                 if i < busy[key]:
                     continue
-                sign, A = (1 if s["direction"] == "long" else -1), ind["atr"]
-                risk = forex.STOP_ATR * A
+                sign = 1 if s["direction"] == "long" else -1
+                risk = s["stop_distance"]
+                basis_used[s["stop_basis"]] += 1
                 e = b[i + 1]["open"]
                 stop, tgt = e - sign * risk, e + sign * forex.TARGET_R * risk
                 r, end = None, None
@@ -305,7 +317,8 @@ def run_forex(cfg=None):
     allt = [t for v in res.values() for t in v]
     return {"setups": {f"{d} {s}": summ(ts) for (d, s), ts in sorted(res.items())},
             "all": summ(allt), "by_pair": {s: summ(ts, PAIR_Z) for s, ts in sorted(bysym.items())},
-            "breakeven_win_pct": round(100 / (1 + forex.TARGET_R), 1)}
+            "breakeven_win_pct": round(100 / (1 + forex.TARGET_R), 1),
+            "stop_basis": dict(basis_used)}
 
 
 def run():

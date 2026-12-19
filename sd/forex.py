@@ -1,4 +1,4 @@
-"""Forex and gold setups for trading yourself on XM: both directions, ATR-based stops.
+"""Forex and gold setups for trading yourself on XM: both directions, stops sized from the expected range.
 
 Why different from the stock rules: a 1% day is huge for EUR/USD but ordinary for a stock, so every
 threshold here is measured in ATR (Average True Range: the pair's average daily range over 14 days).
@@ -11,9 +11,13 @@ The structure mirrors your agent's three styles, in BOTH directions, because for
   dip       LONG:  SMA50 < price < SMA20 and (1 ATR below SMA20, or down 0.75 ATR today)
             SHORT: SMA20 < price < SMA50 and (1 ATR above SMA20, or up 0.75 ATR today)
 
-Every setup gets a FIXED stop-loss 1.5 ATR away and a take-profit 2x that distance (2R), because
-a fixed SL/TP sits on XM's server, while MetaTrader trailing stops only work while your terminal runs.
-These rules are adapted and NOT backtested: confidence is always low until Phase 8 tests them.
+Every setup gets a FIXED stop-loss 1.5x the EXPECTED daily range away and a take-profit 2x that
+distance (2R), because a fixed SL/TP sits on XM's server, while MetaTrader trailing stops only work
+while your terminal runs. The expected range comes from sd/rangemodel.py (next 5 trading days: past
+ranges + CPI/jobs/Fed calendar); if that model isn't available it falls back to ATR(14). The entry
+rules themselves still measure distances in ATR.
+Twelve Data also prints candles on Saturdays/Sundays while XM is closed: weekdays() drops them, so
+the averages and ATR match XM's charts.
 """
 from datetime import datetime, time as dtime, timedelta
 from zoneinfo import ZoneInfo
@@ -31,6 +35,19 @@ RISK = {
     "dip": "The pullback may be the start of a reversal, not a pause.",
 }
 LEVERAGE_NOTE = "Leveraged CFD: a stop can be skipped over (slippage) when the price gaps, e.g. at news or the weekly open."
+
+
+def weekdays(bars):
+    """Daily candles without Saturday/Sunday ones (UTC date of the candle's start)."""
+    return [b for b in bars
+            if datetime.fromisoformat(b["time"].replace("Z", "+00:00")).astimezone(ZoneInfo("UTC")).weekday() < 5]
+
+
+def is_open_hour(iso_time):
+    """True if an hourly candle starting at iso_time falls in the forex week (Sunday 17:00 - Friday 17:00 New York)."""
+    ny = datetime.fromisoformat(iso_time.replace("Z", "+00:00")).astimezone(NY)
+    wd, t = ny.weekday(), ny.time()
+    return not (wd == 5 or (wd == 4 and t >= dtime(17)) or (wd == 6 and t < dtime(17)))
 
 
 def atr(bars, n=14):
@@ -82,7 +99,9 @@ def indicators(completed, price):
 
 
 def setups(i, symbol):
+    """i["atr"] measures the entry rules; i["stop_basis"] (expected daily range, else ATR) sizes the stop/target."""
     p, ch, s5, s20, s50, A = i["price"], i["change"], i["sma5"], i["sma20"], i["sma50"], i["atr"]
+    S = i.get("stop_basis") or A
     out = []
 
     def fmt(x):
@@ -90,14 +109,15 @@ def setups(i, symbol):
 
     def add(direction, style, reason, wrong_if):
         sign = 1 if direction == "long" else -1
-        stop = p - sign * STOP_ATR * A
-        target = p + sign * TARGET_R * STOP_ATR * A
+        stop = p - sign * STOP_ATR * S
+        target = p + sign * TARGET_R * STOP_ATR * S
         pip = pip_size(symbol)
         out.append({"direction": direction, "style": style, "timeframe": "daily", "confidence": "low",
                     "confidence_why": "forex rules adapted from the stock styles, not backtested yet; leveraged product",
                     "reason": reason, "risk": RISK[style] + " " + LEVERAGE_NOTE, "wrong_if": wrong_if,
                     "entry": rnd(symbol, p), "stop_price": rnd(symbol, stop), "target_price": rnd(symbol, target),
-                    "stop_distance": STOP_ATR * A, "stop_pips": round(STOP_ATR * A / pip, 1) if pip else None,
+                    "stop_distance": STOP_ATR * S, "stop_pips": round(STOP_ATR * S / pip, 1) if pip else None,
+                    "stop_basis": "expected range" if i.get("stop_basis") else "ATR(14)",
                     "reward_risk": TARGET_R})
 
     # LONG
