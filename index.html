@@ -1,0 +1,981 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Signals">
+<title>Signal Dashboard</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%227%22 fill=%22%2313804a%22/%3E%3Cpath d=%22M6 22l7-7 5 4 8-9%22 stroke=%22white%22 stroke-width=%223%22 fill=%22none%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#f5f5f2;--card:#fff;--ink:#17181a;--muted:#6b6d72;--line:#e3e3df;--soft:#f0f0ec;
+  --buy:#13804a;--buy-bg:#e3f4ea;--sell:#c0362c;--sell-bg:#fbe7e5;--hold:#6b6d72;--hold-bg:#ececea;
+  --warn:#9a5b00;--warn-bg:#fdf1dc;--med:#1f5fbf;--med-bg:#e4edfb;--up:#13804a;--down:#c0362c;
+  --sma20:#2f6fdb;--sma50:#d9822b;--radius:12px;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans Thai",sans-serif;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0f1114;--card:#181b20;--ink:#e9eaec;--muted:#9a9ea6;--line:#2a2e35;--soft:#20242a;
+  --buy:#45c07e;--buy-bg:#14301f;--sell:#ef6b60;--sell-bg:#3a1a17;--hold:#9a9ea6;--hold-bg:#262a30;
+  --warn:#f0b04a;--warn-bg:#352812;--med:#7aa7f0;--med-bg:#1a2740;--up:#45c07e;--down:#ef6b60;
+  --sma20:#6f9ef0;--sma50:#f0a35a;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-size:15px;line-height:1.45;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.wrap{max-width:1180px;margin:0 auto;padding:16px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:10px}
+h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:22px 0 8px;font-weight:600}
+.updated{color:var(--muted);font-size:13px}
+.banner{border-radius:var(--radius);padding:10px 14px;margin:8px 0;font-size:14px}
+.banner.stale{background:var(--sell-bg);color:var(--sell)}
+.banner.info{background:var(--soft);color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--line);
+  border-radius:999px;padding:4px 10px;font-size:13px;white-space:nowrap}
+.chip b{font-weight:600}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--hold);flex:none}
+.dot.g{background:var(--buy)}.dot.r{background:var(--sell)}.dot.a{background:var(--warn)}
+.events{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+.event{flex:none;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-width:170px}
+.event.high{border-color:var(--warn)}
+.event .when{font-size:12px;color:var(--muted)}
+.event .name{font-weight:600;font-size:14px}
+.event .in{font-size:12px;color:var(--warn)}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 4px}
+.filters button{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--card);color:var(--ink);
+  border-radius:999px;padding:6px 12px;cursor:pointer}
+.filters button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+.card.open{grid-column:1/-1}
+.head{all:unset;display:block;width:100%;box-sizing:border-box;padding:12px 14px;cursor:pointer}
+.head:focus-visible{outline:2px solid var(--med);outline-offset:-2px;border-radius:var(--radius)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ticker{font-weight:700;font-size:17px}
+.kind{font-size:12px;color:var(--muted);margin-left:6px}
+.badge{font-size:12px;font-weight:700;letter-spacing:.04em;border-radius:6px;padding:3px 8px}
+.badge.buy{background:var(--buy-bg);color:var(--buy)}.badge.sell{background:var(--sell-bg);color:var(--sell)}
+.badge.hold,.badge.none{background:var(--hold-bg);color:var(--hold)}
+.badge.watch{background:var(--warn-bg);color:var(--warn)}
+.price{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:4px}
+.chg{font-size:14px;font-weight:600;margin-left:6px}.up{color:var(--up)}.down{color:var(--down)}
+.sess{font-size:12px;color:var(--muted)}
+.tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.tag{font-size:12px;border-radius:6px;padding:2px 7px;background:var(--soft);color:var(--ink)}
+.tag.low{background:var(--hold-bg)}.tag.medium{background:var(--med-bg);color:var(--med)}
+.tag.warn{background:var(--warn-bg);color:var(--warn)}
+.tag.exit{background:var(--sell-bg);color:var(--sell)}
+.hl{display:flex;gap:7px;align-items:flex-start;margin-top:8px;font-size:13px;color:var(--muted)}
+.hl .dot{margin-top:6px}
+.clip{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.detail{border-top:1px solid var(--line);padding:12px 14px 16px}
+.cols{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px}
+@media (max-width:760px){.cols{grid-template-columns:1fr}}
+.tabs{display:flex;gap:4px;margin-bottom:6px}
+.tabs button{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--card);color:var(--muted);
+  border-radius:6px;padding:3px 9px;cursor:pointer}
+.tabs button[aria-pressed=true]{color:var(--ink);border-color:var(--ink)}
+.chart{height:300px;width:100%}
+.legend{font-size:12px;color:var(--muted);margin-top:4px}
+.legend i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin:0 4px 0 8px}
+.box{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px}
+.box h3{margin:0 0 6px;font-size:14px}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:13px}
+dt{color:var(--muted)}dd{margin:0}
+.ind{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:13px}
+.ind div{background:var(--soft);border-radius:8px;padding:6px 8px}
+.ind span{display:block;color:var(--muted);font-size:11px}
+.news a,.box a{color:inherit;text-decoration:none}.box a{font-weight:500}.box a:hover{text-decoration:underline}.news a:hover{text-decoration:underline}
+.news li{display:flex;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:13px}
+.news li:first-child{border-top:0}
+.news ul{list-style:none;margin:0;padding:0}
+.src{color:var(--muted);font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:14px;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+th,td{padding:8px 10px;text-align:left;border-top:1px solid var(--line)}
+th{font-size:12px;color:var(--muted);font-weight:600;border-top:0}
+th.n{text-align:right}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+.ctx{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:760px){.ctx{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:8px 12px}
+.calc{margin:10px 0}
+.calc-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media (max-width:760px){.calc-row{grid-template-columns:1fr 1fr}}
+.calc label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+.calc input,.calc select{font:inherit;font-size:15px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 9px;width:100%}
+.calc .src{margin-top:8px}
+.badge.long{background:var(--buy-bg);color:var(--buy)}.badge.short{background:var(--sell-bg);color:var(--sell)}
+.badge.mixed{background:var(--warn-bg);color:var(--warn)}
+.tag.long{background:var(--buy-bg);color:var(--buy)}.tag.short{background:var(--sell-bg);color:var(--sell)}
+.size{background:var(--soft);border-radius:8px;padding:8px 10px;margin:8px 0;font-size:14px}
+.size b{font-size:16px}
+.unlock input[type=password]{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.unlock button{font:inherit;font-size:15px;border:0;border-radius:8px;padding:8px 16px;background:var(--ink);color:var(--bg);cursor:pointer}
+footer{color:var(--muted);font-size:12px;margin:26px 0 10px;line-height:1.6}
+footer a{color:inherit}
+.empty{color:var(--muted);padding:20px;text-align:center}
+.dir{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13px;color:var(--muted)}
+.bar{position:relative;flex:none;width:90px;height:8px;border-radius:4px;background:var(--sell-bg);overflow:hidden}
+.bar i{position:absolute;left:0;top:0;bottom:0;background:var(--buy);opacity:.75}
+.bar b{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--ink)}
+.dir.unproven .bar{opacity:.45}
+td.pass{color:var(--buy);font-weight:600}td.fail{color:var(--muted)}
+.jbtn{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:5px 11px;cursor:pointer}
+.jbtn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.jbtn.danger{color:var(--sell);border-color:var(--sell)}
+.jbtn:disabled{opacity:.5;cursor:default}
+.box .jbtn{margin-top:8px}
+dialog{border:1px solid var(--line);border-radius:var(--radius);background:var(--card);color:var(--ink);padding:16px;width:min(620px,94vw);max-height:92vh;overflow:auto}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog h3{margin:0 0 10px;font-size:16px}
+.jgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media (max-width:620px){.jgrid{grid-template-columns:1fr 1fr}}
+.jgrid label,.jwide{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+.jwide{margin-top:10px}
+dialog input,dialog select,dialog textarea{font:inherit;font-size:15px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 9px;width:100%}
+dialog textarea{min-height:70px;resize:vertical}
+.jfactors{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:13px;color:var(--ink)}
+.jfactors label{display:flex;align-items:center;gap:5px}
+.jfactors input{width:auto}
+.jsnap{background:var(--soft);border-radius:8px;padding:8px 10px;font-size:13px;margin-top:10px}
+.jerr{color:var(--sell);font-size:13px;min-height:1.2em;margin-top:8px}
+.jbar{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px}
+.jtable td,.jtable th{white-space:nowrap}
+.jwrap{overflow-x:auto;margin-top:10px}
+td.pos{color:var(--up);font-weight:600}td.neg{color:var(--down);font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Signal Dashboard</h1>
+    <span class="updated" id="updated">Loading…</span>
+  </header>
+  <form class="panel unlock" id="unlock" hidden>
+    <h3 style="margin:2px 0 6px">Unlock your dashboard</h3>
+    <div class="src" style="margin-bottom:8px">The data on this page is encrypted. Type the passphrase you put in DASHBOARD_PASSPHRASE.</div>
+    <div class="row" style="gap:8px;flex-wrap:wrap">
+      <input id="pass" type="password" autocomplete="current-password" placeholder="Passphrase" style="flex:1;min-width:200px">
+      <label class="src" style="display:flex;align-items:center;gap:6px"><input id="remember" type="checkbox" checked> Remember on this device</label>
+      <button type="submit">Unlock</button>
+    </div>
+    <div id="unlock-msg" class="src" style="margin-top:6px;color:var(--sell)"></div>
+  </form>
+  <div id="content">
+  <div id="banners"></div>
+  <div class="chips" id="market"></div>
+
+  <h2>Coming up</h2>
+  <div class="events" id="events"></div>
+
+  <div class="filters" id="filters" role="group" aria-label="Filter assets"></div>
+  <div class="grid" id="grid"></div>
+
+  <h2>Forex &amp; gold · trade yourself on XM</h2>
+  <div class="chips" id="fxmarket"></div>
+  <div class="panel calc">
+    <div class="calc-row">
+      <label>Balance (USD)<input id="c-bal" type="number" min="0" step="any" inputmode="decimal" placeholder="e.g. 500"></label>
+      <label>Risk per trade<select id="c-risk"><option value="0.5">0.5% of balance</option><option value="1" selected>1% of balance</option><option value="2">2% of balance</option></select></label>
+      <label>XM account type<select id="c-type"><option value="micro">Micro (1,000/lot)</option><option value="standard">Standard (100,000/lot)</option></select></label>
+      <label>Leverage<select id="c-lev"><option value="30">1:30</option><option value="100" selected>1:100</option><option value="500">1:500</option><option value="888">1:888</option></select></label>
+    </div>
+    <div class="src" id="calc-note"></div>
+  </div>
+  <div class="grid" id="fxgrid"></div>
+  <div class="panel" id="fxdir" style="margin-top:10px"></div>
+
+  <h2>Dollar, Fed &amp; macro</h2>
+  <div class="ctx">
+    <div class="panel news" id="usdnews"></div>
+    <div class="panel"><table id="macro"></table></div>
+  </div>
+
+  <h2>Market headlines</h2>
+  <div class="panel news" id="headlines"></div>
+
+  <h2>My trades · journal</h2>
+  <div class="panel" id="journal"></div>
+
+  </div>
+  <footer>
+    <b>View only.</b> This page never places orders; you decide and trade yourself in the Alpaca app (stocks, crypto, GLD, PAXG) or the XM app (forex, gold). Forex and gold CFDs on XM are leveraged: most retail CFD accounts lose money.
+    <span id="disclaimer"></span>
+    Times are Bangkok time. Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView</a> Lightweight Charts.
+  </footer>
+</div>
+
+<dialog id="jdlg"><form id="jform" novalidate>
+  <h3 id="jtitle">Log a trade</h3>
+  <div class="jgrid">
+    <label>Symbol<input id="j-sym" list="j-syms" autocomplete="off" required></label>
+    <label>Where<select id="j-mkt"></select></label>
+    <label>Direction<select id="j-dir"><option value="long">Long (buy)</option><option value="short">Short (sell)</option></select></label>
+    <label>Opened<input id="j-time" type="datetime-local"></label>
+    <label>Entry price<input id="j-entry" type="number" step="any" inputmode="decimal"></label>
+    <label>Stop-loss<input id="j-stop" type="number" step="any" inputmode="decimal"></label>
+    <label>Take-profit<input id="j-tgt" type="number" step="any" inputmode="decimal" placeholder="optional"></label>
+    <label>Size<input id="j-size" placeholder="e.g. 0.05 lot"></label>
+  </div>
+  <div class="jgrid" style="margin-top:10px">
+    <label style="grid-column:span 2">Compared with the dashboard<select id="j-view"></select></label>
+    <label style="grid-column:span 2">My confidence<select id="j-conf"><option value="1">1 · weak</option><option value="2">2</option><option value="3" selected>3 · normal</option><option value="4">4</option><option value="5">5 · strong</option></select></label>
+  </div>
+  <div class="jwide">What made me take it<div class="jfactors" id="j-factors"></div></div>
+  <label class="jwide">My reasons (and what would prove me wrong)<textarea id="j-why"></textarea></label>
+  <div class="jsnap" id="j-snap"></div>
+  <div class="jerr" id="j-err"></div>
+  <div class="jbar"><button type="button" class="jbtn" data-jclose>Cancel</button><button type="submit" class="jbtn primary">Save trade</button></div>
+</form><datalist id="j-syms"></datalist></dialog>
+<dialog id="mdlg"><div id="m-body"></div></dialog>
+
+<script src="vendor/lightweight-charts.js"></script>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const url = u => /^https?:\/\//i.test(u || "") ? u : "#";
+const num = (p, d) => p == null ? "–" : Number(p).toLocaleString("en-US", {minimumFractionDigits: d, maximumFractionDigits: d});
+const price = p => p == null ? "–" : num(p, Math.abs(p) >= 10 ? 2 : 4);
+const mins = iso => (Date.now() - new Date(iso).getTime()) / 60000;
+const ago = iso => { const m = mins(iso); return m < 60 ? `${Math.max(0, Math.round(m))}m ago` : m < 2880 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
+const bkk = (iso, o) => new Date(iso).toLocaleString("en-GB", Object.assign({timeZone: "Asia/Bangkok", weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"}, o || {}));
+const until = iso => { const m = -mins(iso); if (m < 0) return "now / just passed"; return m < 60 ? `in ${Math.round(m)} min` : m < 2880 ? `in ${Math.round(m / 60)} h` : `in ${Math.round(m / 1440)} days`; };
+const sentDot = l => `<span class="dot ${l === "positive" ? "g" : l === "negative" ? "r" : ""}" title="${esc(l)}"></span>`;
+
+const SESSION = {regular: ["US market open", "g"], "pre-market": ["Pre-market · limit orders", "a"],
+  "after-hours": ["After-hours · limit orders", "a"], overnight: ["Overnight · limit orders only", "a"],
+  closed: ["US market closed", "r"], "24/7": ["Open 24/7", "g"], unknown: ["Session unknown", ""]};
+const KIND = {stock: "Stock", crypto: "Crypto", gold: "Gold", index: "Index"};
+const FILTERS = [["all", "All"], ["buy", "Buy"], ["watch", "Watch"], ["sell", "Sell"], ["warn", "News warnings"], ["stock", "Stocks"], ["crypto", "Crypto"], ["gold", "Gold"]];
+const ORDER = {buy: 0, watch: 1, sell: 2, hold: 3, none: 4};
+
+let DATA = null, FILTER = "all";
+
+/* ---------- Data loading: plain JSON on your PC, encrypted on GitHub Pages ---------- */
+// On http://127.0.0.1:8000 the scanner serves signals.json directly. Online, only encrypted files exist:
+// status.json (time + salt) and enc/*.enc, decrypted here with your passphrase (AES-GCM, PBKDF2-SHA256).
+let ENC = null;                       // null = plain mode; {salt, iterations, key} = encrypted mode
+const PASS_KEY = "sd_pass";
+const b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function deriveKey(pass, salt, iterations) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({name: "PBKDF2", salt: b64d(salt), iterations, hash: "SHA-256"}, base,
+    {name: "AES-GCM", length: 256}, false, ["decrypt"]);
+}
+async function decryptJson(blob) {
+  const plain = await crypto.subtle.decrypt({name: "AES-GCM", iv: b64d(blob.iv)}, ENC.key, b64d(blob.data));
+  const text = await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+  return JSON.parse(text);
+}
+async function fetchData(path) {      // path: "signals" or "charts/AAPL"
+  const u = ENC ? `enc/${path}.enc` : `${path}.json`;
+  const r = await fetch(`${u}?t=${Date.now()}`, {cache: "no-store"});
+  if (!r.ok) throw new Error(`${u}: ${r.status}`);
+  return ENC ? decryptJson(await r.json()) : r.json();
+}
+function showUnlock(msg) {
+  $("#unlock").hidden = false; $("#content").hidden = true; $("#unlock-msg").textContent = msg || "";
+  $("#updated").textContent = "Locked";
+  setTimeout(() => $("#pass").focus(), 50);
+}
+async function unlockWith(pass, remember) {
+  ENC.key = await deriveKey(pass, ENC.salt, ENC.iterations); PASS = pass;
+  try { DATA = await fetchData("signals"); }
+  catch (e) { ENC.key = null; try { localStorage.removeItem(PASS_KEY); } catch (x) {} showUnlock("That passphrase didn't work. Check it and try again."); return false; }
+  try { remember ? localStorage.setItem(PASS_KEY, pass) : localStorage.removeItem(PASS_KEY); } catch (e) {}
+  $("#unlock").hidden = true; $("#content").hidden = false;
+  render(); refreshJournal();
+  return true;
+}
+const OPEN = new Set(), MODE = {}, CHARTS = {};
+
+function renderHeader(d) {
+  const m = d.market, age = mins(d.generated_at);
+  $("#updated").textContent = `Updated ${bkk(d.generated_at)} (${ago(d.generated_at)}) · ${d.news_status}`;
+  const b = [];
+  if (age > 30) b.push(`<div class="banner stale"><b>Data is ${Math.round(age)} minutes old.</b> The scanner may be stopped, so signals may be out of date.</div>`);
+  b.push(`<div class="banner info">${esc(m.note)}</div>`);
+  $("#banners").innerHTML = b.join("");
+  const s = SESSION[m.stock_session] || SESSION.unknown;
+  $("#market").innerHTML = [
+    `<span class="chip"><span class="dot ${s[1]}"></span>${esc(s[0])}</span>`,
+    `<span class="chip"><span class="dot ${m.regime === "risk_on" ? "g" : "r"}"></span>Market <b>${m.regime === "risk_on" ? "risk-on" : "risk-off"}</b> · SPY ${price(m.spy_price)} vs 50-day ${price(m.spy_sma50)}</span>`,
+    `<span class="chip">Max position <b>${m.max_position_pct}%</b> · keep ${m.cash_reserve_pct}% cash</span>`,
+    `<span class="chip"><span class="dot ${m.crypto_backdrop === "positive" ? "g" : "r"}"></span>Crypto backdrop <b>${esc(m.crypto_backdrop)}</b></span>`,
+  ].join("");
+}
+
+function renderEvents(d) {
+  const ev = (d.events || []).filter(e => mins(e.time_utc) < 120).slice(0, 8);
+  $("#events").innerHTML = ev.length ? ev.map(e => `<div class="event ${e.importance}">
+      <div class="when">${bkk(e.time_utc)}</div><div class="name">${esc(e.name)}</div>
+      <div class="in">${until(e.time_utc)}${e.importance === "high" ? " · big mover" : ""}</div></div>`).join("")
+    : `<div class="empty">No scheduled events in the next 30 days.</div>`;
+}
+
+function renderFilters() {
+  $("#filters").innerHTML = FILTERS.map(([k, l]) => `<button data-f="${k}" aria-pressed="${FILTER === k}">${l}</button>`).join("");
+}
+
+function matches(a) {
+  return FILTER === "all" || a.signal === FILTER || a.kind === FILTER || (FILTER === "warn" && a.news_warning);
+}
+
+function card(a) {
+  const chg = a.change_pct == null ? "" : `<span class="chg ${a.change_pct >= 0 ? "up" : "down"}">${a.change_pct >= 0 ? "+" : ""}${num(a.change_pct, 2)}%</span>`;
+  const s = SESSION[a.session] || SESSION.unknown;
+  const tags = a.buys.map(b => b.experimental
+    ? `<span class="tag warn">${b.counter_trend ? "15-min bounce · counter-trend" : "15-min momentum"} · experimental</span>`
+    : `<span class="tag ${b.confidence}">${esc(b.style)} · ${b.timeframe} · ${b.confidence}</span>`);
+  if (a.signal === "sell") tags.push(`<span class="tag exit">trend broken</span>`);
+  if (a.trend_filter) tags.push(`<span class="tag ${a.trend_filter.state === "in" ? "medium" : "exit"}">BTC 50-day filter: ${a.trend_filter.state === "in" ? "IN" : "OUT"}</span>`);
+  if (a.news_warning) tags.push(`<span class="tag warn">negative news</span>`);
+  a.flags.filter(f => !f.startsWith("negative news")).forEach(f => tags.push(`<span class="tag warn">${esc(f)}</span>`));
+  const n = (a.news || [])[0];
+  const open = OPEN.has(a.symbol);
+  return `<article class="card${open ? " open" : ""}" data-sym="${esc(a.symbol)}">
+    <button class="head" aria-expanded="${open}">
+      <div class="row"><div><span class="ticker">${esc(a.symbol)}</span><span class="kind">${KIND[a.kind] || ""}</span></div>
+        <span class="badge ${a.signal}">${a.signal.toUpperCase()}</span></div>
+      <div class="row"><div class="price">${price(a.price)}${chg}</div>
+        <span class="sess"><span class="dot ${s[1]}" style="display:inline-block"></span> ${esc(s[0])}</span></div>
+      ${tags.length ? `<div class="tags">${tags.join("")}</div>` : ""}
+      ${n ? `<div class="hl">${sentDot(n.label)}<span class="clip">${esc(n.headline)}</span></div>` : ""}
+    </button>
+    ${open ? detail(a) : ""}
+  </article>`;
+}
+
+function detail(a) {
+  const m = DATA.market, i = a.indicators || {};
+  const buys = a.buys.map((b, bi) => `<div class="box"${b.experimental ? ' style="border-style:dashed"' : ""}><h3>${b.experimental ? (b.counter_trend ? "Experimental 15-min bounce (against the daily trend)" : "Experimental 15-min momentum") : "Buy"} · ${esc(b.style)} (${b.timeframe}) · confidence ${b.confidence}</h3><dl>
+      <dt>Why</dt><dd>${esc(b.reason)}</dd>
+      <dt>Confidence</dt><dd>${esc(b.confidence_why)}</dd>
+      ${b.backtest ? `<dt>Backtest</dt><dd>${esc(b.backtest.text)}</dd>` : ""}
+      <dt>Main risk</dt><dd>${esc(b.risk)}</dd>
+      <dt>Wrong if</dt><dd>${esc(b.wrong_if)}</dd>
+      <dt>Stop</dt><dd>${price(b.stop_price)} (${b.trail_pct}% trailing)</dd>
+      <dt>Size</dt><dd>at most ${m.max_position_pct}% of your portfolio</dd></dl>${logBtn(a, "buy", bi)}</div>`).join("");
+  const tf = a.trend_filter, tfBox = tf ? `<div class="box" style="border-color:var(--${tf.state === "in" ? "buy" : "sell"})">
+      <h3>Crypto trend filter (backtested) · ${tf.state === "in" ? "IN: holding is allowed" : "OUT: stay out / sell"}</h3><dl>
+      <dt>Now</dt><dd>${esc(tf.note)}</dd>
+      <dt>Rule</dt><dd>${esc(tf.rule)}</dd>
+      ${tf.backtest ? `<dt>Backtest</dt><dd>${esc(tf.backtest)}</dd>` : ""}</dl></div>` : "";
+  const exits = a.exits.length ?`<div class="box"><h3>If you hold it</h3><dl>${a.exits.map(e => `<dt>${esc(e.style)}</dt><dd>${esc(e.reason)}</dd>`).join("")}</dl></div>` : "";
+  const warn = a.news_warning ? `<div class="box" style="border-color:var(--warn)"><h3>Negative news in the last 24h</h3>
+      <a href="${esc(url(a.news_warning.url))}" target="_blank" rel="noopener">${esc(a.news_warning.headline)}</a></div>` : "";
+  const ind = a.indicators ? `<div class="ind">
+      <div><span>SMA5</span>${price(i.sma5)}</div><div><span>SMA20</span>${price(i.sma20)}</div><div><span>SMA50</span>${price(i.sma50)}</div>
+      <div><span>20-day high</span>${price(i.high20)}</div><div><span>Prev close</span>${price(i.prev_close)}</div>
+      <div><span>Volume pace${i.volume_source ? " (" + esc(i.volume_source) + ")" : ""}</span>${i.volume_pace == null ? "–" : i.volume_pace + "x"}</div></div>` : "";
+  const news = (a.news || []).length ? `<div class="news" style="margin-top:10px"><ul>${a.news.map(n => `<li>${sentDot(n.label)}<div>
+      <a href="${esc(url(n.url))}" target="_blank" rel="noopener">${esc(n.headline)}</a>
+      <div class="src">${esc(n.source)} · ${ago(n.time)}${n.about ? "" : " · may not be mainly about " + esc(a.symbol)}</div></div></li>`).join("")}</ul></div>` : "";
+  const mode = MODE[a.symbol] || "daily";
+  return `<div class="detail"><div class="cols">
+    <div><div class="tabs">
+        <button data-mode="daily" aria-pressed="${mode === "daily"}">Daily</button>
+        <button data-mode="m15" aria-pressed="${mode === "m15"}">15 min</button></div>
+      <div class="chart" id="chart-${esc(a.symbol.replace("/", "-"))}"></div>
+      <div class="legend">${mode === "daily" ? `<i style="background:var(--sma20)"></i>SMA20<i style="background:var(--sma50)"></i>SMA50` : "Last 3 days"}${a.buys.length ? `<i style="background:var(--sell)"></i>stop` : ""}</div>
+      ${ind}</div>
+    <div>${warn}${tfBox}${buys}${exits}${!a.buys.length && !a.exits.length ? `<div class="box"><h3>No signal right now</h3>None of the three styles fires.</div>` : ""}${news}</div>
+  </div></div>`;
+}
+
+async function drawChart(a) {
+  const safe = a.symbol.replace("/", "-"), el = document.getElementById("chart-" + safe);
+  if (!el || !window.LightweightCharts) return;
+  if (CHARTS[a.symbol]) { CHARTS[a.symbol].remove(); delete CHARTS[a.symbol]; }
+  let c;
+  try { c = await fetchData(`charts/${safe}`); } catch { el.innerHTML = `<div class="empty">No chart data yet.</div>`; return; }
+  const css = getComputedStyle(document.documentElement), v = n => css.getPropertyValue(n).trim();
+  const chart = LightweightCharts.createChart(el, {autoSize: true,
+    layout: {background: {color: v("--card")}, textColor: v("--muted"), fontSize: 11},
+    grid: {vertLines: {color: v("--line")}, horzLines: {color: v("--line")}},
+    rightPriceScale: {borderColor: v("--line")}, timeScale: {borderColor: v("--line"), timeVisible: true}});
+  const mode = MODE[a.symbol] || "daily";
+  const candles = chart.addCandlestickSeries({upColor: v("--up"), downColor: v("--down"), borderVisible: false, wickUpColor: v("--up"), wickDownColor: v("--down")});
+  candles.setData(mode === "daily" ? c.daily : c.m15);
+  if (mode === "daily") {
+    chart.addLineSeries({color: v("--sma20"), lineWidth: 2, priceLineVisible: false, lastValueVisible: false}).setData(c.sma20);
+    chart.addLineSeries({color: v("--sma50"), lineWidth: 2, priceLineVisible: false, lastValueVisible: false}).setData(c.sma50);
+    chart.timeScale().setVisibleLogicalRange({from: c.daily.length - 120, to: c.daily.length + 2});
+  } else { chart.timeScale().fitContent(); }
+  if (a.digits != null) candles.applyOptions({priceFormat: {type: "price", precision: a.digits, minMove: Math.pow(10, -a.digits)}});
+  (a.buys || []).forEach(b => candles.createPriceLine({price: b.stop_price, color: v("--sell"), lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: `stop (${b.style})`}));
+  (a.setups || []).forEach(st => {
+    candles.createPriceLine({price: st.stop_price, color: v("--sell"), lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: `SL ${st.direction}`});
+    candles.createPriceLine({price: st.target_price, color: v("--buy"), lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: `TP ${st.direction}`});
+  });
+  CHARTS[a.symbol] = chart;
+}
+
+function renderGrid() {
+  const list = DATA.assets.filter(matches).sort((x, y) => ORDER[x.signal] - ORDER[y.signal] || x.symbol.localeCompare(y.symbol));
+  Object.values(CHARTS).forEach(c => c.remove()); for (const k in CHARTS) delete CHARTS[k];
+  $("#grid").innerHTML = list.length ? list.map(card).join("") : `<div class="empty">Nothing matches this filter right now.</div>`;
+  list.filter(a => OPEN.has(a.symbol)).forEach(drawChart);
+}
+
+function renderContext(d) {
+  const mc = d.context.macro.filter(x => !x.error);
+  $("#macro").innerHTML = `<tr><th>US macro (FRED)</th><th class="n">Latest</th><th class="n">Change*</th></tr>` +
+    mc.map(x => `<tr><td>${esc(x.name)}<div class="src">${esc(x.date)}</div></td><td class="n">${num(x.value, 2)}</td>
+      <td class="n">${x.change_20_obs >= 0 ? "+" : ""}${num(x.change_20_obs, 2)}</td></tr>`).join("") +
+    `<tr><td colspan="3" class="src">*change over the last 20 readings. A rising dollar and rising real yields often weigh on gold.</td></tr>`;
+  const h = d.headlines || [];
+  $("#headlines").innerHTML = h.length ? `<ul>${h.map(n => `<li>${sentDot(n.label)}<div>
+      <a href="${esc(url(n.url))}" target="_blank" rel="noopener">${esc(n.headline)}</a>
+      <div class="src">${esc(n.source)} · ${ago(n.time)}</div></div></li>`).join("")}</ul>` : `<div class="empty">No headlines.</div>`;
+  $("#disclaimer").textContent = d.disclaimer;
+}
+
+/* ---------------- Forex & gold (XM) ---------------- */
+const CALC_KEY = "sd_fx_calc";
+function loadCalc() {
+  try { const c = JSON.parse(localStorage.getItem(CALC_KEY) || "{}");
+    if (c.bal) $("#c-bal").value = c.bal; if (c.risk) $("#c-risk").value = c.risk;
+    if (c.type) $("#c-type").value = c.type; if (c.lev) $("#c-lev").value = c.lev; } catch (e) {}
+}
+function calc() {
+  return {bal: parseFloat($("#c-bal").value) || 0, risk: parseFloat($("#c-risk").value),
+          type: $("#c-type").value, lev: parseFloat($("#c-lev").value)};
+}
+const fxNum = (a, x) => x == null ? "–" : Number(x).toFixed(a.digits ?? 5);
+function usdPer(ccy) {
+  // Dollars per 1 unit of a currency, from the pairs on this page (JPY: 1 / USD/JPY).
+  if (ccy === "USD") return 1;
+  const fx = DATA.forex.assets, a = fx.find(x => x.symbol === "USD/" + ccy), b = fx.find(x => x.symbol === ccy + "/USD");
+  return a && a.price ? 1 / a.price : b && b.price ? b.price : null;
+}
+function indexSize(a, st) {
+  // Index CFD (JP225): contract size from MetaTrader 5; profit is in the quote currency (yen), turned into dollars.
+  const c = calc(), units = a.contract_size, conv = usdPer(a.quote);
+  if (!units || !conv) return {c, missing: !units ? `contract size unknown: look up ${a.xm} under 'Specification' in the XM app and put it in config.json (JP225 → contract_size)` : `no ${a.quote} rate on this page`};
+  const lossPerLot = st.stop_distance * units * conv, riskUsd = c.bal * c.risk / 100;
+  const lots = Math.floor(riskUsd / lossPerLot * 100 + 1e-9) / 100;
+  return {c, units, lossPerLot, riskUsd, lots, risk: lots * lossPerLot, margin: lots * units * a.price * conv / c.lev,
+          minRisk: 0.01 * lossPerLot, reward: lots * lossPerLot * st.reward_risk};
+}
+function fxSize(a, st) {
+  // Lots so that hitting the stop loses about risk% of the balance (USD account). Same math as sd/forex.py lot_size().
+  if (a.kind === "index") return indexSize(a, st);
+  const c = calc(), units = DATA.forex.contract[c.type][a.kind === "gold" ? "gold" : "fx"];
+  const [base, quote] = a.symbol.split("/");
+  let lossPerLot = st.stop_distance * units;            // in the quote currency
+  if (quote !== "USD") lossPerLot /= a.price;           // e.g. USD/JPY: yen -> dollars
+  const riskUsd = c.bal * c.risk / 100;
+  const lots = Math.floor(riskUsd / lossPerLot * 100 + 1e-9) / 100;
+  const value = lots * units * (base === "USD" ? 1 : a.price);
+  return {c, units, lossPerLot, riskUsd, lots, risk: lots * lossPerLot, margin: value / c.lev,
+          minRisk: 0.01 * lossPerLot, reward: lots * lossPerLot * st.reward_risk};
+}
+function sizeBox(a, st) {
+  const z = fxSize(a, st);
+  if (!z.c.bal) return `<div class="size">Enter your XM balance above to see the lot size.</div>`;
+  if (z.missing) return `<div class="size">Lot size: ${esc(z.missing)}.</div>`;
+  if (z.lots < 0.01) return `<div class="size" style="background:var(--warn-bg);color:var(--warn)">Too big for your risk setting: even the smallest trade (0.01 lot) would risk
+    $${num(z.minRisk, 2)} (${num(z.minRisk / z.c.bal * 100, 1)}% of your balance). Skip it${z.c.type === "standard" ? ", or use a Micro account" : ""}.</div>`;
+  return `<div class="size">Size <b>${num(z.lots, 2)} lot</b> (${a.kind === "gold" ? num(z.lots * z.units, 2) + " oz" : a.kind === "index" ? num(z.lots * z.units, 2) + " × index, contract size from " + (a.contract_from || "MT5") : num(z.lots * z.units, 0) + " " + a.symbol.split("/")[0]})<br>
+    Lose ≈ $${num(z.risk, 2)} at the stop · win ≈ $${num(z.reward, 2)} at the target · margin ≈ $${num(z.margin, 2)} at 1:${z.c.lev}</div>`;
+}
+/* A distance in the units a trader uses: pips for currencies, points for an index, dollars for gold. */
+function fxDist(a, v) {
+  if (v == null) return "–";
+  return a.pip ? `${num(v / a.pip, 0)} pips` : a.kind === "index" ? `${num(v, 0)} pts` : `$${num(v, 2)}`;
+}
+function fxCard(a) {
+  const open = OPEN.has(a.symbol);
+  const chg = a.change_pct == null ? "" : `<span class="chg ${a.change_pct >= 0 ? "up" : "down"}">${a.change_pct >= 0 ? "+" : ""}${num(a.change_pct, 2)}%</span>`;
+  const tags = a.setups.map(x => `<span class="tag ${x.direction}">${x.direction} · ${esc(x.style)} · ${x.confidence}</span>`);
+  a.flags.forEach(f => tags.push(`<span class="tag warn">${esc(f)}</span>`));
+  const n = (a.news || [])[0];
+  const rng = a.range != null ? `expected range ≈ ${fxDist(a, a.range)}/day (${a.range_pct}%)`
+    : a.atr != null ? `daily range ≈ ${fxDist(a, a.atr)} (${a.atr_pct ?? "–"}%)` : "";
+  return `<article class="card${open ? " open" : ""}" data-sym="${esc(a.symbol)}">
+    <button class="head" aria-expanded="${open}">
+      <div class="row"><div><span class="ticker">${esc(a.symbol)}</span><span class="kind">XM: ${esc(a.xm)}</span></div>
+        <span class="badge ${a.signal}">${a.signal === "none" ? "NO SETUP" : a.signal.toUpperCase()}</span></div>
+      <div class="row"><div class="price">${fxNum(a, a.price)}${chg}</div>
+        <span class="sess">${rng}</span></div>
+      ${tags.length ? `<div class="tags">${tags.join("")}</div>` : ""}
+      ${dirLine(a.direction)}
+      ${n ? `<div class="hl">${sentDot(n.label)}<span class="clip">${esc(n.headline)}</span></div>` : ""}
+    </button>
+    ${open ? fxDetail(a) : ""}
+  </article>`;
+}
+/* ---- 4-hour direction model (sd/direction.py). Bar: green share = chance of UP, black tick = 50%. ---- */
+const LEAN = {up: "leans up", down: "leans down", none: "no clear lean"};
+const pct = p => `${Math.round(p * 100)}%`;
+function dirLine(d) {
+  if (!d) return "";
+  if (d.status !== "ok") return `<div class="dir">Next ${d.horizon_h || 4}h: ${esc(d.note || "not available")}</div>`;
+  const unproven = d.source === "average";
+  return `<div class="dir${unproven ? " unproven" : ""}" title="Chance the price is higher in ${d.horizon_h} hours">
+    <span class="bar"><i style="width:${(d.p_up * 100).toFixed(1)}%"></i><b></b></span>
+    <span>Next ${d.horizon_h}h: <b style="color:var(--ink)">${pct(d.p_up)} up</b> · ${LEAN[d.lean]} · ${d.confidence}${unproven ? " · unproven" : ""}${d.stale ? " · old data" : ""}</span></div>`;
+}
+function dirBox(d) {
+  if (!d || d.status !== "ok") return "";
+  const m = d.models, drv = (d.drivers || []).map(x => `${esc(x.feature)} (pushes ${x.push})`).join(", ");
+  return `<div class="box"><h3>Next ${d.horizon_h} hours · ${pct(d.p_up)} chance of up · confidence ${d.confidence}</h3><dl>
+    <dt>Models</dt><dd>score ${pct(m.score)} · logistic ${pct(m.logit)} · boosting ${pct(m.gbm)}${d.source === "average" ? " (shown: their average)" : " (shown: " + esc(d.source) + ")"}</dd>
+    ${drv ? `<dt>Pushing it</dt><dd>${drv}</dd>` : ""}
+    <dt>Confidence</dt><dd>${esc(d.confidence_why)}${d.stale ? "; " + esc(d.stale) : ""}</dd>
+    <dt>From</dt><dd>hourly candle ending ${bkk(d.as_of)} · model trained ${bkk(d.trained_at)}</dd></dl></div>`;
+}
+function renderDirection(f) {
+  const s = f.direction;
+  if (!s) { $("#fxdir").innerHTML = `<h3 style="margin:4px 0 6px;font-size:14px">4-hour direction model</h3><div class="src">Not trained yet: run train_direction.bat (the scanner also trains it once a week).</div>`; return; }
+  const NAME = {score: "Indicator score", logit: "Logistic regression", gbm: "Gradient boosting"};
+  const rows = Object.entries(s.models).map(([k, m]) => `<tr><td>${NAME[k]}</td><td class="n">${num(m.hit_rate, 1)}%</td>
+    <td class="n">${num(m.hit_z, 1)}</td><td class="n">${m.brier_skill_pct >= 0 ? "+" : ""}${num(m.brier_skill_pct, 2)}%</td>
+    <td class="n">${m.avg_trade_atr == null ? "no trades" : (m.avg_trade_atr >= 0 ? "+" : "") + num(m.avg_trade_atr, 3)}</td>
+    <td class="${m.passes ? "pass" : "fail"}">${m.passes ? "passes" : "not yet"}</td></tr>`).join("");
+  const pairs = Object.entries(s.by_symbol).map(([p, r]) => `${esc(p)} ${num(Math.max(r.score, r.logit, r.gbm), 1)}% vs ${num(r.always_same_pct, 1)}%`).join(" · ");
+  $("#fxdir").innerHTML = `<h3 style="margin:4px 0 6px;font-size:14px">4-hour direction model · honest test ${esc(s.test_from)} to ${esc(s.test_to)}</h3>
+    <table><tr><th>Model</th><th class="n">Right</th><th class="n">Luck z</th><th class="n">Brier skill</th><th class="n">Avg trade (ATR)</th><th>Edge?</th></tr>${rows}</table>
+    <div class="src" style="margin-top:8px">Coin-flip bar to beat: "always guess the usual direction" was right ${num(s.always_same_pct, 1)}% of the time.
+    A model counts as an edge only if it beats that, beats luck (z above 2), beats the base rate (Brier skill above 0) and its simulated trades
+    (taken when it says ${50 + s.trade_margin_pct}% or more either way) make money after XM's spread. Best model per pair vs its own bar: ${pairs}.
+    ${esc(s.note)} Retrained weekly; last ${bkk(s.trained_at)}.</div>`;
+}
+function fxDetail(a) {
+  const i = a.indicators || {}, f = DATA.forex;
+  const sets = a.setups.map((st, si) => `<div class="box" style="border-color:var(--${st.direction === "long" ? "buy" : "sell"})">
+      <h3>${st.direction === "long" ? "LONG (buy)" : "SHORT (sell)"} · ${esc(st.style)} · confidence ${st.confidence}</h3>
+      ${sizeBox(a, st)}<dl>
+      <dt>Entry ≈</dt><dd>${fxNum(a, st.entry)} (current price; check XM's live quote and spread)</dd>
+      <dt>Stop-loss</dt><dd>${fxNum(a, st.stop_price)}${st.stop_pips ? ` (${num(st.stop_pips, 1)} pips)` : ""} · ${f.stop_atr} × ${st.stop_basis === "expected range" ? "expected daily range (next 5 days)" : "daily range (ATR, the range model isn't available)"}</dd>
+      <dt>Take-profit</dt><dd>${fxNum(a, st.target_price)} (${st.reward_risk}× the stop distance)</dd>
+      <dt>Why</dt><dd>${esc(st.reason)}</dd>
+      <dt>Main risk</dt><dd>${esc(st.risk)}</dd>
+      <dt>Wrong if</dt><dd>${esc(st.wrong_if)}</dd>
+      <dt>Confidence</dt><dd>${esc(st.confidence_why)}</dd>
+      ${st.backtest ? `<dt>Backtest</dt><dd>${esc(st.backtest.text)}</dd>` : ""}</dl>${logBtn(a, "fx", si)}</div>`).join("");
+  const none = a.setups.length ? "" : `<div class="box"><h3>No setup right now</h3>None of the trend, momentum or dip rules fires in either direction. Waiting is a position too.</div>`;
+  const ind = `<div class="ind">
+      <div><span>SMA20</span>${fxNum(a, i.sma20)}</div><div><span>SMA50</span>${fxNum(a, i.sma50)}</div><div><span>Expected range / day (next 5 days)</span>${fxDist(a, a.range)}</div>
+      <div><span>20-day high</span>${fxNum(a, i.high20)}</div><div><span>20-day low</span>${fxNum(a, i.low20)}</div><div><span>Prev close</span>${fxNum(a, i.prev_close)}</div>
+      <div><span>Past 14-day range (ATR)</span>${fxDist(a, a.atr)}</div></div>
+      <div class="src" style="margin-top:6px">Stops and targets are sized from the <b>expected</b> range: a forecast of the next 5 trading days
+      from recent ranges and the US calendar (CPI, jobs report, Fed decision)${a.range_event ? `; next big US event ${bkk(a.range_event)} is already allowed for` : ""}.
+      It says how far price may move, never which way.</div>`;
+  const news = (a.news || []).length ? `<div class="news" style="margin-top:10px"><ul>${a.news.map(n => `<li>${sentDot(n.label)}<div>
+      <a href="${esc(url(n.url))}" target="_blank" rel="noopener">${esc(n.headline)}</a><div class="src">${esc(n.source)} · ${ago(n.time)}</div></div></li>`).join("")}</ul></div>` : "";
+  const mode = MODE[a.symbol] || "daily";
+  return `<div class="detail"><div class="cols">
+    <div><div class="tabs"><button data-mode="daily" aria-pressed="${mode === "daily"}">Daily</button>
+        <button data-mode="m15" aria-pressed="${mode === "m15"}">1 hour</button></div>
+      <div class="chart" id="chart-${esc(a.symbol.replace("/", "-"))}"></div>
+      <div class="legend">${mode === "daily" ? `<i style="background:var(--sma20)"></i>SMA20<i style="background:var(--sma50)"></i>SMA50` : "Last 10 days, Bangkok time"}${a.setups.length ? `<i style="background:var(--sell)"></i>stop<i style="background:var(--buy)"></i>target` : ""}</div>
+      ${ind}</div>
+    <div>${dirBox(a.direction)}${sets}${none}${news}</div></div></div>`;
+}
+function renderFx(d) {
+  const f = d.forex, m = f.market;
+  const chips = [`<span class="chip"><span class="dot ${m.open ? "g" : "r"}"></span>Forex market <b>${m.open ? "open" : "closed"}</b> · ${m.open ? "closes" : "opens"} ${bkk(m.next_change)}</span>`];
+  if (m.open) chips.push(`<span class="chip">Active: <b>${esc(m.sessions.join(", "))}</b></span>`);
+  f.context.forEach(c => chips.push(`<span class="chip">${esc(c.symbol)} ${price(c.price)} · 20d ${c.change_20d_pct >= 0 ? "+" : ""}${num(c.change_20d_pct, 2)}% · context only</span>`));
+  $("#fxmarket").innerHTML = chips.join("");
+  const ct = f.contract;
+  $("#calc-note").textContent = `Kept only in this browser, never uploaded. Lot sizes assume a USD account and XM contract sizes: forex Micro ${num(ct.micro.fx, 0)} / Standard ${num(ct.standard.fx, 0)} units per lot; gold Micro ${ct.micro.gold} oz / Standard ${ct.standard.gold} oz per lot. Check GOLD's contract size under "Specification" in the XM app. ${m.note}`;
+  const order = {long: 0, short: 0, mixed: 1, none: 2};
+  const list = [...f.assets].sort((x, y) => order[x.signal] - order[y.signal] || x.symbol.localeCompare(y.symbol));
+  $("#fxgrid").innerHTML = list.map(fxCard).join("");
+  renderDirection(f);
+  list.filter(a => OPEN.has(a.symbol)).forEach(drawChart);
+  const un = f.dollar_news || [];
+  $("#usdnews").innerHTML = `<h3 style="margin:4px 0 6px;font-size:14px">Dollar &amp; Fed headlines</h3>` + (un.length ? `<ul>${un.map(n => `<li>${sentDot(n.label)}<div>
+      <a href="${esc(url(n.url))}" target="_blank" rel="noopener">${esc(n.headline)}</a><div class="src">${esc(n.source)} · ${ago(n.time)}</div></div></li>`).join("")}</ul>` : `<div class="empty">No dollar headlines.</div>`);
+}
+const findAsset = sym => DATA.assets.find(x => x.symbol === sym) || DATA.forex.assets.find(x => x.symbol === sym);
+
+/* ---- Journal on the phone: the same encrypted file the PC uses (trades.enc in your private journal repo).
+   Read and written straight from this page with the GitHub token you entered on this device. ---- */
+const JGH_KEY = "sd_journal_gh";
+let PASS = null;                                   // the dashboard passphrase (set when unlocking)
+const J_VIEWS = {with: "with the dashboard", against: "against the dashboard", own: "own idea (no dashboard setup)"};
+const J_FACTORS = ["dashboard signal", "chart levels", "trend", "news", "economic calendar", "price action", "gut feeling", "other"];
+const J_MARKETS = ["XM", "Alpaca", "Other"];
+const ghCfg = () => { try { return JSON.parse(localStorage.getItem(JGH_KEY) || "null"); } catch (e) { return null; } };
+const jMode = () => !ENC ? "pc" : ghCfg() && PASS ? "gh" : "setup";
+const isoS = d => d.toISOString().replace(/\.\d{3}Z$/, "Z");
+const b64e = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
+const J_KEYS = {};
+async function jKey(salt, iterations) {
+  const k = salt + ":" + iterations;
+  if (!J_KEYS[k]) {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(PASS), "PBKDF2", false, ["deriveKey"]);
+    J_KEYS[k] = await crypto.subtle.deriveKey({name: "PBKDF2", salt: b64d(salt), iterations, hash: "SHA-256"}, base,
+      {name: "AES-GCM", length: 256}, false, ["encrypt", "decrypt"]);
+  }
+  return J_KEYS[k];
+}
+async function ghFetch(path, opts) {
+  const c = ghCfg();
+  const r = await fetch(`https://api.github.com/repos/${c.repo}${path}`, Object.assign({cache: "no-store"}, opts || {}, {headers: Object.assign(
+    {"Authorization": `Bearer ${c.token}`, "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}, (opts || {}).headers || {})}));
+  return r;
+}
+async function ghRead() {
+  const r = await ghFetch("/contents/trades.enc");
+  if (r.status === 404) {
+    const repo = await ghFetch("");
+    if (!repo.ok) throw new Error(repo.status === 404 ? "journal repo not found, or the token can't see it" : `GitHub answered ${repo.status}`);
+    return {trades: [], state: {sha: null, salt: null, iterations: null}};
+  }
+  if (r.status === 401) throw new Error("GitHub refused the token (expired or wrong?)");
+  if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
+  const f = await r.json(), blob = JSON.parse(new TextDecoder().decode(b64d(f.content.replace(/\s/g, ""))));
+  let trades;
+  try {
+    const key = await jKey(blob.salt, blob.iterations);
+    const plain = await crypto.subtle.decrypt({name: "AES-GCM", iv: b64d(blob.iv)}, key, b64d(blob.data));
+    trades = JSON.parse(await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip"))).text()).trades || [];
+  } catch (e) { throw new Error("the journal can't be decrypted with this passphrase"); }
+  return {trades, state: {sha: f.sha, salt: blob.salt, iterations: blob.iterations}};
+}
+async function ghWrite(trades, st) {
+  const salt = st.salt || b64e(crypto.getRandomValues(new Uint8Array(16))), iterations = st.iterations || ENC.iterations || 250000;
+  const key = await jKey(salt, iterations), iv = crypto.getRandomValues(new Uint8Array(12));
+  const gz = new Uint8Array(await new Response(new Blob([JSON.stringify({format: 1, trades})]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+  const ct = new Uint8Array(await crypto.subtle.encrypt({name: "AES-GCM", iv}, key, gz));
+  const file = JSON.stringify({v: 1, iv: b64e(iv), data: b64e(ct), salt, iterations, about: "trade journal, encrypted with DASHBOARD_PASSPHRASE"});
+  const body = {message: "journal update (phone)", content: b64e(new TextEncoder().encode(file))};
+  if (st.sha) body.sha = st.sha;
+  const r = await ghFetch("/contents/trades.enc", {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  if (r.status === 409 || r.status === 422) return false;            // changed meanwhile: read again
+  if (!r.ok) throw new Error(`GitHub didn't save it (${r.status}${r.status === 403 ? ": the token needs Contents read and write" : ""})`);
+  return true;
+}
+const jNum = (v, name, req = true) => {
+  if (v === "" || v == null) { if (req) throw new Error(`${name} is missing`); return null; }
+  const x = Number(v); if (!(x > 0) || !isFinite(x)) throw new Error(`${name} must be a number above 0`); return x;
+};
+const jR = (t, x) => Math.round((x - t.entry) * (t.direction === "long" ? 1 : -1) / Math.abs(t.entry - t.stop) * 1000) / 1000;
+const jFind = (trades, id) => { const t = trades.find(x => x.id === id); if (!t) throw new Error("trade not found"); return t; };
+function jApply(trades, b) {                       // the same rules as sd/journal.py
+  const now = new Date();
+  const when = v => { if (!v) return isoS(now); const d = new Date(v); if (isNaN(d)) throw new Error("time not understood"); if (d > now) throw new Error("that time is in the future"); return isoS(d); };
+  if (b.action === "add") {
+    if (!["long", "short"].includes(b.direction)) throw new Error("direction must be long or short");
+    const symbol = String(b.symbol || "").trim().toUpperCase().slice(0, 20); if (!symbol) throw new Error("symbol is missing");
+    const entry = jNum(b.entry, "entry"), stop = jNum(b.stop, "stop"), target = jNum(b.target, "target", false), s = b.direction === "long" ? 1 : -1;
+    if ((entry - stop) * s <= 0) throw new Error(`for a ${b.direction} trade the stop must be ${s > 0 ? "below" : "above"} the entry`);
+    if (target != null && (target - entry) * s <= 0) throw new Error(`for a ${b.direction} trade the target must be ${s > 0 ? "above" : "below"} the entry`);
+    trades.push({id: `t${Date.now()}`, symbol, market: J_MARKETS.includes(b.market) ? b.market : "Other", direction: b.direction,
+      opened_at: when(b.opened_at), entry, stop, stop_now: stop, target, size: String(b.size || "").slice(0, 40),
+      view: J_VIEWS[b.view] ? b.view : "own", my_confidence: Math.min(5, Math.max(1, parseInt(b.my_confidence) || 3)),
+      factors: (b.factors || []).filter(f => J_FACTORS.includes(f)), reasons: String(b.reasons || "").slice(0, 2000),
+      dashboard: b.dashboard || null, status: "open"});
+  } else if (b.action === "close") {
+    const t = jFind(trades, b.id), x = jNum(b.exit_price, "exit price");
+    Object.assign(t, {status: "closed", exit_price: x, closed_at: when(b.closed_at), close_reason: "closed by you", auto: false, r: jR(t, x), close_note: String(b.note || "").slice(0, 500)});
+  } else if (b.action === "update") {
+    const t = jFind(trades, b.id);
+    if (t.status === "open") {
+      const stop = jNum(b.stop_now, "stop", false) || t.stop_now, target = jNum(b.target, "target", false), s = t.direction === "long" ? 1 : -1;
+      if (target != null && (target - t.entry) * s <= 0) throw new Error("the target must be on the profit side of the entry");
+      Object.assign(t, {stop_now: stop, target});
+    }
+  } else if (b.action === "reopen") {
+    const t = jFind(trades, b.id);
+    ["exit_price", "closed_at", "close_reason", "auto", "r", "close_note"].forEach(k => delete t[k]);
+    Object.assign(t, {status: "open", auto_skip_until: isoS(now)});
+  } else if (b.action === "delete") {
+    jFind(trades, b.id); trades.splice(0, trades.length, ...trades.filter(x => x.id !== b.id));
+  } else throw new Error("unknown action");
+}
+function jGroup(ts) {
+  if (!ts.length) return {trades: 0};
+  const r = ts.map(t => t.r), w = r.filter(x => x > 0), l = r.filter(x => x <= 0), sum = a => a.reduce((p, q) => p + q, 0);
+  return {trades: ts.length, win_pct: w.length / ts.length * 100, avg_r: sum(r) / ts.length, total_r: sum(r),
+          avg_win_r: w.length ? sum(w) / w.length : null, avg_loss_r: l.length ? sum(l) / l.length : null};
+}
+function jView(trades) {
+  trades.forEach(t => { const a = t.status === "open" && findAsset(t.symbol); if (a && a.price) { t.now_price = a.price; t.open_r = jR(t, a.price); } });
+  const c = trades.filter(t => t.status === "closed"), by = (f, keys) => Object.fromEntries(keys.map(k => [k, jGroup(c.filter(t => f(t) === k))]));
+  return {trades: trades.sort((x, y) => y.opened_at.localeCompare(x.opened_at)), views: J_VIEWS, factors: J_FACTORS, markets: J_MARKETS, stored: "github",
+    symbols: [...DATA.assets.map(a => a.symbol), ...DATA.forex.assets.map(a => a.symbol)].sort(),
+    score: {all: jGroup(c), by_view: by(t => t.view, Object.keys(J_VIEWS)), by_market: by(t => t.market, J_MARKETS),
+      by_dashboard_confidence: by(t => (t.dashboard || {}).confidence || "none", ["medium", "low", "none"]),
+      by_my_confidence: by(t => String(t.my_confidence), ["1", "2", "3", "4", "5"]), by_direction: by(t => t.direction, ["long", "short"])}};
+}
+async function ghApi(body) {
+  for (let i = 0; i < 4; i++) {
+    const {trades, state} = await ghRead();
+    if (!body) return jView(trades);
+    jApply(trades, body);
+    if (await ghWrite(trades, state)) return jView(trades);
+    await new Promise(r => setTimeout(r, 600 * (i + 1)));
+  }
+  throw new Error("the journal kept changing while saving: try again");
+}
+function jSetupForm() {
+  return `<form id="jgh-form" class="calc" novalidate><div class="src" style="margin-bottom:8px">Connect this device to your journal on GitHub (see README, "Journal on your phone").
+      The token is kept only in this browser.</div><div class="calc-row">
+      <label>Journal repo<input id="jgh-repo" placeholder="yourname/trade-journal" autocomplete="off"></label>
+      <label style="grid-column:span 2">GitHub token (journal repo only)<input id="jgh-token" type="password" autocomplete="off"></label>
+      <label>&nbsp;<button type="submit" class="jbtn primary">Connect</button></label></div><div class="jerr" id="jgh-err">${esc(JERR)}</div></form>`;
+}
+document.addEventListener("submit", async e => {
+  if (e.target.id !== "jgh-form") return;
+  e.preventDefault();
+  const repo = $("#jgh-repo").value.trim().replace(/^https:\/\/github\.com\//, "").replace(/\/$/, ""), token = $("#jgh-token").value.trim();
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !token) { $("#jgh-err").textContent = "Enter the repo as owner/name and the token."; return; }
+  try { localStorage.setItem(JGH_KEY, JSON.stringify({repo, token})); } catch (x) {}
+  await refreshJournal();
+  if (JERR && !JOURNAL) { try { localStorage.removeItem(JGH_KEY); } catch (x) {} renderJournal(); }
+});
+document.addEventListener("click", e => {
+  if (!e.target.closest("[data-jgh-off]")) return;
+  try { localStorage.removeItem(JGH_KEY); } catch (x) {}
+  JOURNAL = null; JERR = ""; renderJournal();
+});
+/* ---------------- My trades · journal (sd/journal.py) ---------------- */
+// On the PC: through the local server (/api/journal). Online (phone): straight to GitHub, see below.
+let JOURNAL = null, JERR = "", JCTX = null;
+const rStr = x => x == null ? "–" : `${x >= 0 ? "+" : ""}${num(x, 2)}R`;
+const rCls = x => x == null ? "" : x > 0 ? "pos" : x < 0 ? "neg" : "";
+async function api(body) {
+  if (jMode() === "gh") return ghApi(body);
+  if (jMode() === "setup") throw new Error("not connected on this device");
+  const r = await fetch("/api/journal", body ? {method: "POST", headers: {"Content-Type": "application/json", "X-Journal": "1"}, body: JSON.stringify(body)}
+                                             : {headers: {"X-Journal": "1"}, cache: "no-store"});
+  const d = await r.json().catch(() => ({error: `server answered ${r.status}`}));
+  if (!r.ok) throw new Error(d.error || `server answered ${r.status}`);
+  return d;
+}
+async function refreshJournal() {
+  if (jMode() === "setup") { renderJournal(); return; }
+  try { JOURNAL = await api(); JERR = ""; } catch (e) { JERR = e.message; }
+  renderJournal();
+}
+function logBtn(a, kind, i) {
+  return jMode() === "setup" ? "" : `<button type="button" class="jbtn" data-log="${esc(a.symbol)}" data-k="${kind}" data-i="${i}">I took this trade · log it</button>`;
+}
+// What the dashboard said about a symbol right now, saved with the trade so it can be scored later.
+function dashSaid(a) {
+  if (!a) return null;
+  if (a.setups) return {kind: "forex", signal: a.signal, price: a.price,
+    setups: a.setups.map(s => ({direction: s.direction, style: s.style, confidence: s.confidence, entry: s.entry, stop: s.stop_price, target: s.target_price, backtest: s.backtest && s.backtest.text})),
+    direction_model: a.direction && a.direction.status === "ok" ? {p_up: a.direction.p_up, confidence: a.direction.confidence} : null,
+    said: a.setups.length ? a.setups.map(s => `${s.direction} ${s.style} (${s.confidence})`).join("; ") : "no setup"};
+  return {kind: a.kind, signal: a.signal, price: a.price,
+    buys: a.buys.map(b => ({style: b.style, timeframe: b.timeframe, confidence: b.confidence, stop: b.stop_price, backtest: b.backtest && b.backtest.text})),
+    trend_filter: a.trend_filter ? a.trend_filter.state : null, regime: DATA.market.regime,
+    said: a.buys.length ? "buy: " + a.buys.map(b => `${b.style} ${b.timeframe} (${b.confidence})`).join("; ") : a.signal === "sell" ? "sell / trend broken" : "no buy signal"};
+}
+// with / against / own: does a dashboard setup point the same way as my trade?
+function relation(snap, dir) {
+  if (!snap) return {view: "own", confidence: null};
+  if (snap.setups) {
+    const same = snap.setups.filter(s => s.direction === dir), other = snap.setups.filter(s => s.direction !== dir);
+    if (same.length) return {view: "with", confidence: same.some(s => s.confidence === "medium") ? "medium" : same[0].confidence};
+    return {view: other.length ? "against" : "own", confidence: null};
+  }
+  const buy = snap.buys.filter(b => !b.experimental);
+  if (dir === "long" && snap.buys.length) return {view: "with", confidence: snap.buys.some(b => b.confidence === "medium") ? "medium" : snap.buys[0].confidence};
+  if ((dir === "short" && snap.buys.length) || (dir === "long" && snap.signal === "sell")) return {view: "against", confidence: null};
+  return {view: "own", confidence: null};
+}
+const localNow = () => { const d = new Date(); d.setSeconds(0, 0); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+function fillSnap() {
+  const sym = $("#j-sym").value.trim().toUpperCase(), a = findAsset(sym) || findAsset($("#j-sym").value.trim());
+  const snap = JCTX && JCTX.sym === (a && a.symbol) ? JCTX.snap : dashSaid(a);
+  const rel = relation(snap, $("#j-dir").value);
+  if (!JCTX || !JCTX.viewTouched) $("#j-view").value = rel.view;
+  $("#j-snap").innerHTML = snap ? `<b>The dashboard says now:</b> ${esc(snap.said)}${snap.direction_model ? ` · 4h model ${pct(snap.direction_model.p_up)} up (${esc(snap.direction_model.confidence)})` : ""}${snap.trend_filter ? ` · BTC filter ${esc(snap.trend_filter)}` : ""}. Saved with the trade.`
+                                 : "This symbol isn't on the dashboard: the trade is logged as your own idea.";
+  return {snap, rel};
+}
+function openLog(a, kind, i) {
+  const J = JOURNAL || {views: {with: "with the dashboard", against: "against the dashboard", own: "own idea"}, factors: [], markets: ["XM", "Alpaca", "Other"], symbols: []};
+  $("#j-mkt").innerHTML = J.markets.map(m => `<option>${esc(m)}</option>`).join("");
+  $("#j-view").innerHTML = Object.entries(J.views).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+  $("#j-factors").innerHTML = J.factors.map(f => `<label><input type="checkbox" value="${esc(f)}"${a && f === "dashboard signal" ? " checked" : ""}>${esc(f)}</label>`).join("");
+  $("#j-syms").innerHTML = J.symbols.map(s => `<option value="${esc(s)}">`).join("");
+  $("#jform").reset();
+  JCTX = null;
+  $("#j-time").value = localNow();
+  if (a) {
+    const snap = dashSaid(a);
+    JCTX = {sym: a.symbol, snap};
+    $("#j-sym").value = a.symbol;
+    $("#j-mkt").value = a.setups ? "XM" : "Alpaca";
+    if (kind === "fx") {
+      const st = a.setups[i];
+      $("#j-dir").value = st.direction; $("#j-entry").value = st.entry; $("#j-stop").value = st.stop_price; $("#j-tgt").value = st.target_price;
+      const z = fxSize(a, st); if (z.lots >= 0.01) $("#j-size").value = `${num(z.lots, 2)} lot`;
+      snap.setup = {direction: st.direction, style: st.style, confidence: st.confidence};
+    } else if (kind === "buy") {
+      const b = a.buys[i];
+      $("#j-dir").value = "long"; $("#j-entry").value = a.price; $("#j-stop").value = b.stop_price;
+      snap.setup = {direction: "long", style: b.style, confidence: b.confidence};
+    }
+    $("#j-factors input[value='dashboard signal']") && ($("#j-factors input[value='dashboard signal']").checked = true);
+  }
+  $("#jtitle").textContent = a ? `Log a trade · ${a.symbol}` : "Log a trade";
+  $("#j-err").textContent = "";
+  fillSnap();
+  $("#jdlg").showModal();
+}
+$("#j-sym").addEventListener("change", () => { JCTX = null; fillSnap(); });
+$("#j-dir").addEventListener("change", fillSnap);
+$("#j-view").addEventListener("change", () => { if (JCTX) JCTX.viewTouched = true; else JCTX = {viewTouched: true}; });
+$("#jform").addEventListener("submit", async e => {
+  e.preventDefault();
+  const {snap, rel} = fillSnap();
+  const t = $("#j-time").value;
+  const body = {action: "add", symbol: $("#j-sym").value.trim(), market: $("#j-mkt").value, direction: $("#j-dir").value,
+    opened_at: t ? new Date(t).toISOString() : null, entry: $("#j-entry").value, stop: $("#j-stop").value, target: $("#j-tgt").value,
+    size: $("#j-size").value, view: $("#j-view").value, my_confidence: $("#j-conf").value, reasons: $("#j-why").value,
+    factors: [...document.querySelectorAll("#j-factors input:checked")].map(x => x.value),
+    dashboard: snap ? Object.assign({}, snap, {confidence: (snap.setup && snap.setup.direction === $("#j-dir").value ? snap.setup.confidence : rel.confidence) || "none"}) : null};
+  try { JOURNAL = await api(body); $("#jdlg").close(); renderJournal(); }
+  catch (err) { $("#j-err").textContent = err.message; }
+});
+document.addEventListener("click", e => {
+  const lb = e.target.closest("button[data-log]");
+  if (lb) { const a = findAsset(lb.dataset.log); openLog(a, lb.dataset.k, +lb.dataset.i); return; }
+  if (e.target.closest("[data-jnew]")) { openLog(null); return; }
+  if (e.target.closest("[data-jclose]")) { e.target.closest("dialog").close(); return; }
+  const mb = e.target.closest("[data-jt]");
+  if (mb) openManage(mb.dataset.jt);
+});
+function openManage(id) {
+  const t = JOURNAL.trades.find(x => x.id === id); if (!t) return;
+  const open = t.status === "open";
+  $("#m-body").innerHTML = `<h3>${esc(t.symbol)} · ${t.direction} · ${open ? "open" : "closed " + rStr(t.r)}</h3>
+    <div class="src">Opened ${bkk(t.opened_at)} at ${esc(t.entry)} · first stop ${esc(t.stop)} (1R = ${num(Math.abs(t.entry - t.stop), 5).replace(/\.?0+$/, "")}) · ${esc(t.market)}${t.size ? " · " + esc(t.size) : ""}</div>
+    <div class="jsnap"><b>Dashboard then:</b> ${esc((t.dashboard || {}).said || "not on the dashboard")} · <b>You:</b> ${esc(JOURNAL.views[t.view])}, confidence ${t.my_confidence}/5${t.factors.length ? " · " + esc(t.factors.join(", ")) : ""}${t.reasons ? `<br>${esc(t.reasons)}` : ""}</div>
+    ${open ? `<form id="m-close" novalidate><h3 style="margin-top:14px">Close it</h3><div class="jgrid">
+        <label>Exit price<input id="m-exit" type="number" step="any" inputmode="decimal" value="${t.now_price ?? ""}"></label>
+        <label>Closed<input id="m-time" type="datetime-local" value="${localNow()}"></label>
+        <label style="grid-column:span 2">Note<input id="m-note" placeholder="e.g. took profit early"></label></div>
+        <div class="jbar"><button type="submit" class="jbtn primary">Close trade</button></div></form>
+      <form id="m-upd" novalidate><h3>Move stop / target</h3><div class="jgrid">
+        <label>Stop now<input id="m-stop" type="number" step="any" inputmode="decimal" value="${t.stop_now}"></label>
+        <label>Target<input id="m-tgt" type="number" step="any" inputmode="decimal" value="${t.target ?? ""}"></label></div>
+        <div class="src" style="margin-top:6px">The dashboard closes the trade by itself when its candles reach these (1R stays the first stop).</div>
+        <div class="jbar"><button type="submit" class="jbtn">Save stop / target</button></div></form>`
+    : `<div class="jsnap">Closed ${bkk(t.closed_at)} at ${esc(t.exit_price)}: ${esc(t.close_reason)}${t.close_note ? " · " + esc(t.close_note) : ""}</div>
+       <div class="jbar"><button type="button" class="jbtn" id="m-reopen">Reopen (undo the close)</button></div>`}
+    <div class="jerr" id="m-err"></div>
+    <div class="jbar"><button type="button" class="jbtn danger" id="m-del">Delete trade</button><button type="button" class="jbtn" data-jclose>Done</button></div>`;
+  const run = async body => { try { JOURNAL = await api(Object.assign({id}, body)); $("#mdlg").close(); renderJournal(); } catch (err) { $("#m-err").textContent = err.message; } };
+  if (open) {
+    $("#m-close").addEventListener("submit", e => { e.preventDefault(); const v = $("#m-time").value;
+      run({action: "close", exit_price: $("#m-exit").value, closed_at: v ? new Date(v).toISOString() : null, note: $("#m-note").value}); });
+    $("#m-upd").addEventListener("submit", e => { e.preventDefault(); run({action: "update", stop_now: $("#m-stop").value, target: $("#m-tgt").value}); });
+  } else $("#m-reopen").addEventListener("click", () => run({action: "reopen"}));
+  const del = $("#m-del");
+  del.addEventListener("click", () => { if (del.dataset.sure) run({action: "delete"}); else { del.dataset.sure = 1; del.textContent = "Click again to delete for good"; } });
+  $("#mdlg").showModal();
+}
+function scoreRow(label, g) {
+  return g && g.trades ? `<tr><td>${label}</td><td class="n">${g.trades}</td><td class="n">${num(g.win_pct, 0)}%</td>
+    <td class="n ${rCls(g.avg_r)}">${rStr(g.avg_r)}</td><td class="n ${rCls(g.total_r)}">${rStr(g.total_r)}</td>
+    <td class="n">${rStr(g.avg_win_r)} / ${rStr(g.avg_loss_r)}</td></tr>` : "";
+}
+function renderJournal() {
+  const el = $("#journal"); if (!el) return;
+  const mode = jMode();
+  if (mode === "setup") { el.innerHTML = jSetupForm(); return; }
+  if (!JOURNAL) { el.innerHTML = `<div class="src">${JERR ? "Journal not available: " + esc(JERR) + (mode === "pc" ? ". Restart dashboard.bat so the server has the journal." : "") : "Loading…"}</div>
+    ${mode === "gh" ? `<button type="button" class="jbtn" data-jgh-off style="margin-top:8px">Disconnect this device</button>` : ""}`; return; }
+  const J = JOURNAL, S = J.score, openT = J.trades.filter(t => t.status === "open"), closed = J.trades.filter(t => t.status === "closed");
+  const rows = [scoreRow("<b>All closed trades</b>", S.all),
+    ...Object.entries(J.views).map(([k, v]) => scoreRow(esc(v), S.by_view[k])),
+    scoreRow("dashboard setup was medium confidence", S.by_dashboard_confidence.medium), scoreRow("dashboard setup was low confidence", S.by_dashboard_confidence.low),
+    ...Object.keys(S.by_market).map(k => scoreRow("at " + esc(k), S.by_market[k])),
+    ...["long", "short"].map(k => scoreRow(k + "s", S.by_direction[k])),
+    ...Object.keys(S.by_my_confidence).map(k => scoreRow(`my confidence ${k}/5`, S.by_my_confidence[k]))].join("");
+  const openRows = openT.map(t => `<tr><td><b>${esc(t.symbol)}</b> ${t.direction}</td><td>${bkk(t.opened_at)}</td><td class="n">${esc(t.entry)}</td>
+      <td class="n">${esc(t.stop_now)}</td><td class="n">${t.target ?? "–"}</td><td class="n">${t.now_price ?? "–"}</td><td class="n ${rCls(t.open_r)}">${rStr(t.open_r)}</td>
+      <td>${esc(J.views[t.view].replace(" the dashboard", "").replace(" (no dashboard setup)", ""))}</td><td><button type="button" class="jbtn" data-jt="${t.id}">Manage</button></td></tr>`).join("");
+  const closedRows = closed.slice(0, 30).map(t => `<tr><td><b>${esc(t.symbol)}</b> ${t.direction}</td><td>${bkk(t.closed_at)}</td><td class="n">${esc(t.entry)}</td>
+      <td class="n">${esc(t.exit_price)}</td><td class="n ${rCls(t.r)}">${rStr(t.r)}</td><td>${esc(J.views[t.view].replace(" the dashboard", "").replace(" (no dashboard setup)", ""))}</td>
+      <td class="src">${t.auto ? "auto: " + esc(t.close_reason.split(" (")[0]) : "by you"}</td><td><button type="button" class="jbtn" data-jt="${t.id}">View</button></td></tr>`).join("");
+  const where = J.stored === "github" ? (mode === "gh" ? "Synced with your GitHub journal (encrypted) · <a href=\"#\" data-jgh-off>disconnect this device</a>" : "Synced with your GitHub journal (encrypted), so your phone sees it too.")
+    : String(J.stored || "").startsWith("pc-fallback") ? `<span style="color:var(--warn)">GitHub not reachable: showing this PC's copy (${esc(J.stored.slice(13))})</span>` : "Kept on this PC only (set up JOURNAL_REPO to use it on your phone).";
+  el.innerHTML = `<div class="row" style="flex-wrap:wrap"><div class="src">Trades you took, next to what the dashboard said. Results in R: 1R = what you risked at your first stop. ${where}</div>
+      <button type="button" class="jbtn primary" data-jnew>+ Log a trade</button></div>
+    ${JERR ? `<div class="jerr">${esc(JERR)}</div>` : ""}
+    ${openT.length ? `<h3 style="font-size:14px;margin:12px 0 0">Open (${openT.length})</h3><div class="jwrap"><table class="jtable"><tr><th>Trade</th><th>Opened</th><th class="n">Entry</th><th class="n">Stop</th><th class="n">Target</th><th class="n">Now</th><th class="n">Open R</th><th>Dashboard</th><th></th></tr>${openRows}</table></div>` : ""}
+    ${S.all.trades ? `<h3 style="font-size:14px;margin:14px 0 0">Scoreboard</h3><div class="jwrap"><table class="jtable"><tr><th>Group</th><th class="n">Trades</th><th class="n">Won</th><th class="n">Avg</th><th class="n">Total</th><th class="n">Avg win / loss</th></tr>${rows}</table></div>
+      <div class="src" style="margin-top:6px">Small samples mislead: a difference between groups means little before each has about 30 closed trades. A 35% win rate still makes money if wins average more than 2R.</div>` : ""}
+    ${closed.length ? `<h3 style="font-size:14px;margin:14px 0 0">Closed (latest ${Math.min(30, closed.length)} of ${closed.length})</h3><div class="jwrap"><table class="jtable"><tr><th>Trade</th><th>Closed</th><th class="n">Entry</th><th class="n">Exit</th><th class="n">Result</th><th>Dashboard</th><th>How</th><th></th></tr>${closedRows}</table></div>` : ""}
+    ${!J.trades.length ? `<div class="empty">No trades yet. Use "I took this trade" on a setup, or "+ Log a trade" for your own idea.</div>` : ""}`;
+}
+
+function render() {
+  renderHeader(DATA); renderEvents(DATA); renderFilters(); renderGrid(); renderFx(DATA); renderContext(DATA); renderJournal();
+}
+
+async function load() {
+  try {
+    if (!ENC) {
+      const r = await fetch(`signals.json?t=${Date.now()}`, {cache: "no-store"});
+      if (r.ok) { DATA = await r.json(); render(); refreshJournal(); return; }
+      const st = await fetch(`status.json?t=${Date.now()}`, {cache: "no-store"});
+      if (!st.ok) throw new Error("no data");
+      const s = await st.json();
+      ENC = {salt: s.salt, iterations: s.iterations, key: null};
+    }
+    if (!ENC.key) {
+      let saved = null; try { saved = localStorage.getItem(PASS_KEY); } catch (e) {}
+      if (saved) { await unlockWith(saved, true); } else { showUnlock(); }
+      return;
+    }
+    DATA = await fetchData("signals");
+    render(); refreshJournal();
+  } catch (e) {
+    $("#updated").textContent = "Could not load the data: on your PC run dashboard.bat; online, the site may still be publishing.";
+  }
+}
+$("#unlock").addEventListener("submit", async e => {
+  e.preventDefault();
+  const pass = $("#pass").value; if (!pass) return;
+  $("#unlock-msg").textContent = "Unlocking…";
+  await unlockWith(pass, $("#remember").checked);
+});
+
+$("#filters").addEventListener("click", e => {
+  const b = e.target.closest("button[data-f]"); if (!b) return;
+  FILTER = b.dataset.f; renderFilters(); renderGrid();
+});
+function onCardClick(e) {
+  const card = e.target.closest(".card"); if (!card) return;
+  const sym = card.dataset.sym, a = findAsset(sym);
+  const tab = e.target.closest("button[data-mode]");
+  if (tab) { MODE[sym] = tab.dataset.mode; card.outerHTML = cardFor(a); drawChart(a); return; }
+  if (e.target.closest(".detail")) return;   // clicks inside an open card (links, text) don't close it
+  if (!e.target.closest(".head")) return;
+  OPEN.has(sym) ? OPEN.delete(sym) : OPEN.add(sym);
+  card.outerHTML = cardFor(a);
+  if (OPEN.has(sym)) drawChart(a);
+}
+$("#grid").addEventListener("click", onCardClick);
+$("#fxgrid").addEventListener("click", onCardClick);
+function cardFor(a) { if (CHARTS[a.symbol]) { CHARTS[a.symbol].remove(); delete CHARTS[a.symbol]; } return a.setups ? fxCard(a) : card(a); }
+["c-bal", "c-risk", "c-type", "c-lev"].forEach(id => $("#" + id).addEventListener("input", () => {
+  try { localStorage.setItem(CALC_KEY, JSON.stringify({bal: $("#c-bal").value, risk: $("#c-risk").value, type: $("#c-type").value, lev: $("#c-lev").value})); } catch (e) {}
+  if (DATA) renderFx(DATA);
+}));
+loadCalc();
+
+load();
+setInterval(() => (!ENC || ENC.key) && load(), 30000);   // pick up new signals every 30 seconds
+setInterval(() => DATA && renderHeader(DATA), 60000);
+</script>
+</body>
+</html>
